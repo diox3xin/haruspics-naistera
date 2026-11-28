@@ -2294,3 +2294,20 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
 .iig-full-presets-bar select {
     min-width: 0;
 }
+
+
+/* The NPC folder creation button contains text, unlike the 28px icon buttons. */
+#iig_npc_list .menu_button.iig-npc-folder-create {
+    width: auto;
+    min-width: max-content;
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    padding: 4px 12px;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+}

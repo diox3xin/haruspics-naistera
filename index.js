@@ -95,6 +95,8 @@ const defaultSettings = Object.freeze({
     aspectRatio: '1:1',
     imageSize: '1K',
     npcReferences: [],
+    npcFolders: [],
+    npcFolderCollapsed: {},
     // Character profiles v2 (replace characterReferenceLibrary), keyed per bot / per persona.
     // Profile: { avatarSource: 'card'|'custom', customAvatarData, appearance, rpgMode, rpgCharacters: [{ id, name, avatarData, appearance }] }
     characterProfiles: {
@@ -339,6 +341,9 @@ function getSettings() {
         if (!Object.hasOwn(item, 'category')) item.category = 'full';
     }
     if (!s.activeWardrobeRpg || typeof s.activeWardrobeRpg !== 'object' || Array.isArray(s.activeWardrobeRpg)) s.activeWardrobeRpg = {};
+    if (!Array.isArray(s.npcFolders)) s.npcFolders = [];
+    s.npcFolders = s.npcFolders.filter(folder => folder && typeof folder.id === 'string' && typeof folder.name === 'string');
+    if (!s.npcFolderCollapsed || typeof s.npcFolderCollapsed !== 'object' || Array.isArray(s.npcFolderCollapsed)) s.npcFolderCollapsed = {};
     if (!Array.isArray(s.fullPresets)) s.fullPresets = [];
     if (s.activeFullPresetId && !s.fullPresets.some(p => p.id === s.activeFullPresetId)) s.activeFullPresetId = null;
     if (!Array.isArray(s.styleGalleryItems)) s.styleGalleryItems = [];
@@ -6525,12 +6530,71 @@ function renderNpcList() {
     const container = document.getElementById('iig_npc_list');
     if (!container) return;
     container.innerHTML = '';
-
-    if (!settings.npcReferences || settings.npcReferences.length === 0) {
-        container.innerHTML = '<p style="color:#5a5252;font-size:13px;">Нет добавленных NPC</p>';
-        return;
+    if (!Array.isArray(settings.npcFolders)) settings.npcFolders = [];
+    if (!settings.npcFolderCollapsed || typeof settings.npcFolderCollapsed !== 'object') settings.npcFolderCollapsed = {};
+    const toolbar = document.createElement('div');
+    toolbar.style.cssText = 'display:flex;gap:6px;align-items:center;margin:0 0 10px;';
+    const createFolderBtn = document.createElement('div');
+    createFolderBtn.className = 'menu_button';
+    createFolderBtn.innerHTML = '<i class="fa-solid fa-folder-plus"></i> Новая папка';
+    createFolderBtn.addEventListener('click', () => {
+        const name = prompt('Название папки:')?.trim();
+        if (!name) return;
+        if (settings.npcFolders.some(folder => folder.name.toLowerCase() === name.toLowerCase())) {
+            toastr.warning('Папка с таким названием уже существует');
+            return;
+        }
+        settings.npcFolders.push({ id: 'npc_folder_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), name });
+        saveSettings(); renderNpcList();
+    });
+    const count = document.createElement('small');
+    count.style.cssText = 'margin-left:auto;color:#888;font-size:10px;';
+    count.textContent = `${settings.npcReferences?.length || 0} NPC`;
+    toolbar.append(createFolderBtn, count); container.appendChild(toolbar);
+    const groups = new Map();
+    for (const folder of settings.npcFolders) {
+        const section = document.createElement('div');
+        section.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
+        const header = document.createElement('div');
+        header.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
+        const toggle = document.createElement('div'); toggle.className = 'menu_button';
+        const body = document.createElement('div');
+        const collapsed = settings.npcFolderCollapsed[folder.id] === true;
+        body.style.display = collapsed ? 'none' : 'block';
+        toggle.innerHTML = `<i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>`;
+        toggle.addEventListener('click', () => { settings.npcFolderCollapsed[folder.id] = !settings.npcFolderCollapsed[folder.id]; saveSettings(); renderNpcList(); });
+        const title = document.createElement('strong'); title.textContent = folder.name;
+        title.style.cssText = 'flex:1;min-width:0;color:#e8e0e0;font-size:12px;';
+        const folderCount = document.createElement('small'); folderCount.style.cssText = 'color:#888;font-size:10px;';
+        const rename = document.createElement('div'); rename.className = 'menu_button'; rename.title = 'Переименовать папку';
+        rename.innerHTML = '<i class="fa-solid fa-pen"></i>';
+        rename.addEventListener('click', () => {
+            const name = prompt('Новое название папки:', folder.name)?.trim();
+            if (!name || name === folder.name) return;
+            if (settings.npcFolders.some(item => item.id !== folder.id && item.name.toLowerCase() === name.toLowerCase())) { toastr.warning('Папка с таким названием уже существует'); return; }
+            folder.name = name; saveSettings(); renderNpcList();
+        });
+        const remove = document.createElement('div'); remove.className = 'menu_button';
+        remove.title = 'Удалить папку (NPC останутся без папки)'; remove.style.color = '#cc7777';
+        remove.innerHTML = '<i class="fa-solid fa-trash"></i>';
+        remove.addEventListener('click', () => {
+            if (!confirm(`Удалить папку "${folder.name}"? NPC из неё не будут удалены.`)) return;
+            for (const npc of settings.npcReferences || []) if (npc.folderId === folder.id) npc.folderId = '';
+            settings.npcFolders = settings.npcFolders.filter(item => item.id !== folder.id);
+            delete settings.npcFolderCollapsed[folder.id]; saveSettings(); renderNpcList();
+        });
+        header.append(toggle,title,folderCount,rename,remove); section.append(header,body); container.appendChild(section);
+        groups.set(folder.id,{body,folderCount});
     }
-
+    const unfiledSection = document.createElement('div'); unfiledSection.style.cssText = 'margin-bottom:10px;';
+    const unfiledHeader = document.createElement('div'); unfiledHeader.style.cssText = 'padding:5px 2px;color:#999;font-size:11px;font-weight:600;';
+    unfiledHeader.textContent = 'Без папки';
+    const unfiledBody = document.createElement('div'); unfiledSection.append(unfiledHeader,unfiledBody); container.appendChild(unfiledSection);
+    groups.set('',{body:unfiledBody,folderCount:null});
+    if (!settings.npcReferences || settings.npcReferences.length === 0) {
+        if (!settings.npcFolders.length) { const empty=document.createElement('p'); empty.style.cssText='color:#5a5252;font-size:13px;'; empty.textContent='Нет добавленных NPC. Создайте NPC или папку.'; container.appendChild(empty); }
+        unfiledSection.style.display='none'; return;
+    }
     for (let i = 0; i < settings.npcReferences.length; i++) {
         const npc = settings.npcReferences[i];
         ensureNpcDefaults(npc);
@@ -6596,6 +6660,13 @@ function renderNpcList() {
             aliasHint.style.cssText = 'display:block;color:#7a7272;font-size:12px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
             nameSpan.appendChild(aliasHint);
         }
+        const folderSelect = document.createElement('select');
+        folderSelect.className = 'text_pole'; folderSelect.title = 'Переместить NPC в папку';
+        folderSelect.style.cssText = 'max-width:112px;min-width:75px;font-size:10px;padding:3px;';
+        folderSelect.add(new Option('Без папки', ''));
+        for (const folder of settings.npcFolders) folderSelect.add(new Option(folder.name, folder.id));
+        folderSelect.value = settings.npcFolders.some(folder => folder.id === npc.folderId) ? npc.folderId : '';
+        folderSelect.addEventListener('change', () => { npc.folderId = folderSelect.value || ''; saveSettings(); renderNpcList(); });
 
         const expandBtn = document.createElement('div');
         expandBtn.className = 'menu_button';
@@ -6619,6 +6690,7 @@ function renderNpcList() {
         headerRow.appendChild(checkbox);
         headerRow.appendChild(preview);
         headerRow.appendChild(nameSpan);
+        headerRow.appendChild(folderSelect);
         headerRow.appendChild(expandBtn);
         headerRow.appendChild(deleteBtn);
 
@@ -6875,8 +6947,18 @@ function renderNpcList() {
 
         card.appendChild(headerRow);
         card.appendChild(detailsPanel);
-        container.appendChild(card);
+        const groupId = settings.npcFolders.some(folder => folder.id === npc.folderId) ? npc.folderId : '';
+        const group = groups.get(groupId);
+        if (group) group.body.appendChild(card);
     }
+    for (const folder of settings.npcFolders) {
+        const group = groups.get(folder.id);
+        const folderNpcs = settings.npcReferences.filter(npc => npc.folderId === folder.id);
+        if (group?.folderCount) group.folderCount.textContent = `${folderNpcs.length}`;
+    }
+    const unfiledCount = settings.npcReferences.filter(npc => !settings.npcFolders.some(folder => folder.id === npc.folderId)).length;
+    unfiledHeader.textContent = `Без папки · ${unfiledCount}`;
+    unfiledSection.style.display = unfiledCount ? 'block' : 'none';
 }
 
 // ============================================================
@@ -9342,7 +9424,8 @@ function bindSettingsEvents() {
             appearance: '',
             outfit: '',
             outfits: [],
-            activeOutfitId: null
+            activeOutfitId: null,
+            folderId: ''
         });
 
         saveSettings();

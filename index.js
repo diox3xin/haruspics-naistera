@@ -97,6 +97,7 @@ const defaultSettings = Object.freeze({
     npcReferences: [],
     npcFolders: [],
     npcFolderCollapsed: {},
+    npcUnfiledCollapsed: false,
     // Character profiles v2 (replace characterReferenceLibrary), keyed per bot / per persona.
     // Profile: { avatarSource: 'card'|'custom', customAvatarData, appearance, rpgMode, rpgCharacters: [{ id, name, avatarData, appearance }] }
     characterProfiles: {
@@ -344,6 +345,7 @@ function getSettings() {
     if (!Array.isArray(s.npcFolders)) s.npcFolders = [];
     s.npcFolders = s.npcFolders.filter(folder => folder && typeof folder.id === 'string' && typeof folder.name === 'string');
     if (!s.npcFolderCollapsed || typeof s.npcFolderCollapsed !== 'object' || Array.isArray(s.npcFolderCollapsed)) s.npcFolderCollapsed = {};
+    if (typeof s.npcUnfiledCollapsed !== 'boolean') s.npcUnfiledCollapsed = false;
     if (!Array.isArray(s.fullPresets)) s.fullPresets = [];
     if (s.activeFullPresetId && !s.fullPresets.some(p => p.id === s.activeFullPresetId)) s.activeFullPresetId = null;
     if (!Array.isArray(s.styleGalleryItems)) s.styleGalleryItems = [];
@@ -6586,10 +6588,25 @@ function renderNpcList() {
         header.append(toggle,title,folderCount,rename,remove); section.append(header,body); container.appendChild(section);
         groups.set(folder.id,{body,folderCount});
     }
-    const unfiledSection = document.createElement('div'); unfiledSection.style.cssText = 'margin-bottom:10px;';
-    const unfiledHeader = document.createElement('div'); unfiledHeader.style.cssText = 'padding:5px 2px;color:#999;font-size:11px;font-weight:600;';
-    unfiledHeader.textContent = 'Без папки';
-    const unfiledBody = document.createElement('div'); unfiledSection.append(unfiledHeader,unfiledBody); container.appendChild(unfiledSection);
+    const unfiledSection = document.createElement('div'); unfiledSection.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
+    const unfiledHeader = document.createElement('div');
+    unfiledHeader.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
+    const unfiledToggle = document.createElement('div'); unfiledToggle.className = 'menu_button';
+    const unfiledCollapsed = settings.npcUnfiledCollapsed === true;
+    const unfiledBody = document.createElement('div'); unfiledBody.style.display = unfiledCollapsed ? 'none' : 'block';
+    unfiledToggle.innerHTML = `<i class="fa-solid ${unfiledCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>`;
+    unfiledToggle.title = 'Свернуть/развернуть NPC без папки';
+    unfiledToggle.addEventListener('click', () => {
+        settings.npcUnfiledCollapsed = !settings.npcUnfiledCollapsed;
+        saveSettings(); renderNpcList();
+    });
+    const unfiledTitle = document.createElement('strong');
+    unfiledTitle.textContent = 'Без папки';
+    unfiledTitle.style.cssText = 'flex:1;min-width:0;color:#e8e0e0;font-size:12px;';
+    const unfiledCountLabel = document.createElement('small');
+    unfiledCountLabel.style.cssText = 'color:#888;font-size:10px;';
+    unfiledHeader.append(unfiledToggle,unfiledTitle,unfiledCountLabel);
+    unfiledSection.append(unfiledHeader,unfiledBody); container.appendChild(unfiledSection);
     groups.set('',{body:unfiledBody,folderCount:null});
     if (!settings.npcReferences || settings.npcReferences.length === 0) {
         if (!settings.npcFolders.length) { const empty=document.createElement('p'); empty.style.cssText='color:#5a5252;font-size:13px;'; empty.textContent='Нет добавленных NPC. Создайте NPC или папку.'; container.appendChild(empty); }
@@ -6957,7 +6974,7 @@ function renderNpcList() {
         if (group?.folderCount) group.folderCount.textContent = `${folderNpcs.length}`;
     }
     const unfiledCount = settings.npcReferences.filter(npc => !settings.npcFolders.some(folder => folder.id === npc.folderId)).length;
-    unfiledHeader.textContent = `Без папки · ${unfiledCount}`;
+    unfiledCountLabel.textContent = `${unfiledCount}`;
     unfiledSection.style.display = unfiledCount ? 'block' : 'none';
 }
 

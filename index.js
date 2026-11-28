@@ -6537,7 +6537,7 @@ function renderNpcList() {
     const toolbar = document.createElement('div');
     toolbar.style.cssText = 'display:flex;gap:6px;align-items:center;margin:0 0 10px;';
     const createFolderBtn = document.createElement('div');
-    createFolderBtn.className = 'menu_button';
+    createFolderBtn.className = 'menu_button iig-npc-folder-create';
     createFolderBtn.innerHTML = '<i class="fa-solid fa-folder-plus"></i> Новая папка';
     createFolderBtn.addEventListener('click', () => {
         const name = prompt('Название папки:')?.trim();

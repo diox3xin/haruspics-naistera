@@ -141,7 +141,7 @@ const defaultSettings = Object.freeze({
     wardrobeDescPrompt: 'Describe this clothing outfit in detail for a character in a roleplay. Focus on: type of garment, color, material/texture, style, notable features, accessories. Be concise but thorough (2-4 sentences). Write in English.',
     // 'banana' — text descriptions (Nano Banana / Gemini / GPT), 'novelai' — Danbooru tags that do not override the art style.
     wardrobeDescFormat: 'banana',
-    wardrobeDescPromptNovelAI: "You tag pictures for NovelAI Diffusion. List ONLY the clothing and accessories worn in this picture. Write tags exactly the way NovelAI expects them: real Danbooru tag names only, lowercase, words separated by spaces (never underscores: \"pleated skirt\", not \"pleated_skirt\"), one concept per tag, comma-separated. No sentences, no articles, no invented phrases (\"cozy autumn ensemble\" is not a tag), no weights or brackets. Colors follow Danbooru: a color + item tag (white shirt, black skirt, grey cardigan, black pantyhose; for shoes black footwear, brown footwear) plus the item type tag (boots, ankle boots, high heels, loafers). Typical tags: shirt, collared shirt, blouse, sweater, turtleneck, ribbed sweater, cardigan, jacket, leather jacket, coat, fur trim, dress, skirt, pleated skirt, plaid skirt, pencil skirt, long skirt, miniskirt, shorts, pants, jeans, corset, apron, long sleeves, short sleeves, sleeveless, puffy sleeves, juliet sleeves, wide sleeves, off shoulder, high collar, frills, lace trim, see-through, bow, ribbon, buttons, belt, brooch, choker, necklace, earrings, gloves, fingerless gloves, thighhighs, pantyhose, socks. Do NOT tag the person, hair, face, body, pose, background, lighting, art style or quality, and never use photo, realistic, photorealistic, 3d, model, mannequin or studio. Output one line of 8-25 tags and nothing else.",
+    wardrobeDescPromptNovelAI: "You tag pictures for NovelAI Diffusion. List ONLY the clothing and accessories worn in this picture. Write tags exactly the way NovelAI expects them: real Danbooru tag names only, lowercase, words separated by spaces (never underscores: \"pleated skirt\", not \"pleated_skirt\"), one concept per tag, comma-separated. No sentences, no articles, no invented phrases (\"cozy autumn ensemble\" is not a tag), no weights or brackets. Colors follow Danbooru: a color + item tag (white shirt, black skirt, grey cardigan, black pantyhose; for shoes black footwear, brown footwear) plus the item type tag (boots, ankle boots, high heels, loafers). Typical tags: shirt, collared shirt, blouse, sweater, turtleneck, cardigan, jacket, coat, dress, skirt, pleated skirt, plaid skirt, pencil skirt, long skirt, miniskirt, shorts, pants, jeans, corset, apron, long sleeves, short sleeves, sleeveless, puffy sleeves, juliet sleeves, wide sleeves, off shoulder, high collar, frills, lace trim, see-through, bow, ribbon, buttons, belt, brooch, choker, necklace, earrings, gloves, fingerless gloves, thighhighs, pantyhose, socks. NEVER tag fabric, material, or surface textures (no cotton, wool, silk, satin, velvet, denim, knit, knitted, ribbed, leather, suede, linen, tweed, mesh, nylon, glossy, matte, fabric texture, textured or woven — tag ONLY garment type, cut, color, simple pattern like plaid or striped, and accessories). Do NOT tag the person, hair, face, body, pose, background, lighting, art style or quality, and never use photo, realistic, photorealistic, 3d, model, mannequin or studio. Output one line of 8-25 tags and nothing else.",
     // ===== NEW: Hairstyles =====
     hairstyleItems: [],
     activeHairstyleChar: null,
@@ -161,10 +161,12 @@ const defaultSettings = Object.freeze({
     // ===== Image prompt generation =====
     promptInstructionItems: [],
     activePromptInstructionId: 'builtin-image',
+    promptGenSource: 'tavern', // 'tavern' | 'tavern-profile' | 'custom'
+    promptGenProfileId: '',
     promptGenEndpoint: '',
     promptGenApiKey: '',
     promptGenModel: '',
-    promptGenMaxTokens: 700,
+    promptGenMaxTokens: 1500,
     promptGenTemperature: 0.7,
     // Stream the image prompt token by token into the message panel
     promptGenStream: false,
@@ -190,6 +192,8 @@ const defaultSettings = Object.freeze({
     refGenEndpoint: '',
     refGenApiKey: '',
     refGenModel: '',
+    // ===== Recent models per dropdown bucket =====
+    recentModels: {},
     // ===== NEW: Collapsed sections state =====
     collapsedSections: {},
     // Remembered tab / sub-tab / Персонаж-Юзер switch of the tabbed settings panel.
@@ -295,6 +299,186 @@ function findNovelAIPresetForDimensions(width, height) {
         }
     }
     return null;
+}
+
+const MODEL_SORT_TIER_RULES = [
+    [10, /\b(?:nano|tiny|micro)\b/],
+    [20, /\b(?:mini|lite|small|schnell|fast|haiku|air|curated)\b/],
+    [25, /\bmedium\b/],
+    [30, /\b(?:flash|dev|base|standard|chat|sonnet|regular)\b/],
+    [40, /\b(?:plus|pro|full|large|reasoner|thinking)\b/],
+    [50, /\b(?:max|ultra|opus|heavy|hd|kontext)\b/],
+];
+
+function parseModelSortKey(id, label = '') {
+    const raw = String(id || '');
+    const stripped = raw
+        .replace(/^accounts\/[^/]+\/models\//i, '')
+        .replace(/^(?:openai|google|anthropic|deepseek|meta-llama|qwen|x-ai|mistralai|black-forest-labs|bytedance|cohere|groq|perplexity|moonshotai|z-ai|minimax)\//i, '')
+        .toLowerCase();
+    const combined = `${stripped} ${String(label || '').toLowerCase()}`;
+
+    let date = /\blatest\b/.test(stripped) ? 99999999 : 50000000;
+    const withoutDate = stripped.replace(/(?:^|[-_])(20\d{2})[-_]?(\d{2})[-_]?(\d{2})(?=$|[-_])/, (_, y, m, d) => {
+        date = Number(`${y}${m}${d}`);
+        return '';
+    });
+
+    let family = '';
+    let major = 0, minor = 0, patch = 0;
+
+    if (withoutDate.startsWith('nai-diffusion-')) {
+        family = 'novelai';
+        const furry = withoutDate.includes('furry') ? 1 : 0;
+        const verMatch = withoutDate.match(/(\d+)(?:-(\d+))?/);
+        major = verMatch ? Number(verMatch[1]) : 0;
+        minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
+        patch = furry;
+    } else if (/^nano-banana\b/.test(withoutDate)) {
+        family = 'nano-banana';
+        if (/\bpro\b/.test(withoutDate) && !/\d/.test(withoutDate)) {
+            major = 2;
+        } else {
+            const verMatch = withoutDate.match(/nano-banana-(\d+)(?:[.-](\d+))?/);
+            major = verMatch ? Number(verMatch[1]) : 1;
+            minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
+        }
+    } else {
+        const famMatch = withoutDate.match(/^(claude|deepseek|flux|gemini|gpt|grok|imagen|llama|mistral|qwen|seedream|dall-e|midjourney|o\d)\b/);
+        if (famMatch) {
+            family = /^o\d$/.test(famMatch[1]) ? 'o-series' : famMatch[1];
+        } else {
+            family = withoutDate.replace(/[-_].*$/, '') || stripped;
+        }
+        // Extract version numbers like 4.5, 4-5, 3-5, 4o, v3, r1, o3.
+        const gpt4o = withoutDate.match(/\b4o\b/);
+        if (gpt4o) {
+            major = 4; minor = 0; patch = 1;
+        } else if (family === 'deepseek') {
+            if (/\br1\b/.test(withoutDate)) { major = 4; minor = 0; }
+            else {
+                const verMatch = withoutDate.match(/(?:^|[-_v])(\d+)(?:[.-](\d+))?(?:[.-](\d+))?/);
+                if (verMatch) {
+                    major = Number(verMatch[1]);
+                    minor = verMatch[2] ? Number(verMatch[2]) : 0;
+                    patch = verMatch[3] ? Number(verMatch[3]) : 0;
+                } else {
+                    major = 3;
+                }
+            }
+        } else {
+            const verMatch = withoutDate.match(/(?:^|[-_v]|claude-|gemini-|gpt-|flux-?|grok-|imagen-|llama-?|qwen-?|seedream-?|o)(\d+)(?:[.-](\d+))?(?:[.-](\d+))?/);
+            if (verMatch) {
+                major = Number(verMatch[1]);
+                minor = verMatch[2] ? Number(verMatch[2]) : 0;
+                patch = verMatch[3] ? Number(verMatch[3]) : 0;
+            }
+        }
+    }
+
+    let tier = 30;
+    const normalizedForTier = combined.replace(/\bnano[-_\s]*banana\b/g, '').replace(/[-_]+/g, ' ');
+    for (const [rank, pattern] of MODEL_SORT_TIER_RULES) {
+        if (pattern.test(normalizedForTier)) {
+            tier = rank;
+            break;
+        }
+    }
+
+    return { family, major, minor, patch, tier, date, raw };
+}
+
+function compareModelsLogically(a, b) {
+    const itemA = typeof a === 'string' ? { id: a, label: a } : (a || { id: '', label: '' });
+    const itemB = typeof b === 'string' ? { id: b, label: b } : (b || { id: '', label: '' });
+    const ka = parseModelSortKey(itemA.id, itemA.label);
+    const kb = parseModelSortKey(itemB.id, itemB.label);
+    const famCmp = ka.family.localeCompare(kb.family, undefined, { numeric: true, sensitivity: 'base' });
+    if (famCmp !== 0) return famCmp;
+    if (ka.major !== kb.major) return ka.major - kb.major;
+    if (ka.minor !== kb.minor) return ka.minor - kb.minor;
+    if (ka.patch !== kb.patch) return ka.patch - kb.patch;
+    if (ka.tier !== kb.tier) return ka.tier - kb.tier;
+    if (ka.date !== kb.date) return ka.date - kb.date;
+    return ka.raw.localeCompare(kb.raw, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function sortModelsLogically(items = []) {
+    return [...(items || [])].sort(compareModelsLogically);
+}
+
+function recordRecentModel(bucket, modelId, limit = 5) {
+    const id = String(modelId || '').trim();
+    if (!bucket || !id) return;
+    const settings = getSettings();
+    if (!settings.recentModels || typeof settings.recentModels !== 'object' || Array.isArray(settings.recentModels)) {
+        settings.recentModels = {};
+    }
+    const prev = Array.isArray(settings.recentModels[bucket]) ? settings.recentModels[bucket] : [];
+    settings.recentModels[bucket] = [id, ...prev.filter(item => item !== id)].slice(0, limit);
+    saveSettings();
+}
+
+function populateModelSelect(selectEl, items, { bucket, selectedValue = '', placeholder = '', getLabel = null } = {}) {
+    if (!selectEl) return;
+    const rawList = Array.isArray(items) ? items : [];
+    const normalized = [];
+    const seen = new Set();
+    for (const entry of rawList) {
+        const id = Array.isArray(entry) ? String(entry[0] || '') : typeof entry === 'string' ? entry : String(entry?.id || '');
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const label = Array.isArray(entry)
+            ? String(entry[1] || id)
+            : typeof entry === 'object' && entry?.label
+                ? String(entry.label)
+                : (typeof getLabel === 'function' ? String(getLabel(id) || id) : id);
+        normalized.push({ id, label });
+    }
+    const selected = String(selectedValue || '').trim();
+    if (selected && !seen.has(selected)) {
+        seen.add(selected);
+        normalized.push({ id: selected, label: typeof getLabel === 'function' ? String(getLabel(selected) || selected) : selected });
+    }
+    const sorted = sortModelsLogically(normalized);
+    selectEl._iigModelItems = sorted;
+    const byId = new Map(sorted.map(item => [item.id, item]));
+    const recentRaw = bucket ? (getSettings().recentModels?.[bucket] || []) : [];
+    const recentItems = recentRaw.map(id => byId.get(id)).filter(Boolean);
+    const recentSet = new Set(recentItems.map(item => item.id));
+    const restItems = sorted.filter(item => !recentSet.has(item.id));
+
+    selectEl.innerHTML = '';
+    if (placeholder !== null) {
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = placeholder;
+        selectEl.appendChild(emptyOpt);
+    }
+    const appendOptions = (parent, list) => {
+        for (const item of list) {
+            const opt = document.createElement('option');
+            opt.value = item.id;
+            opt.textContent = item.label;
+            parent.appendChild(opt);
+        }
+    };
+    if (recentItems.length > 0) {
+        const recentGroup = document.createElement('optgroup');
+        recentGroup.label = '★ Недавние';
+        appendOptions(recentGroup, recentItems);
+        selectEl.appendChild(recentGroup);
+
+        if (restItems.length > 0) {
+            const allGroup = document.createElement('optgroup');
+            allGroup.label = 'Все модели';
+            appendOptions(allGroup, restItems);
+            selectEl.appendChild(allGroup);
+        }
+    } else {
+        appendOptions(selectEl, sorted);
+    }
+    selectEl.value = selected && byId.has(selected) ? selected : '';
 }
 
 const VIDEO_MODEL_KEYWORDS = [
@@ -405,6 +589,9 @@ function getSettings() {
     }
     const s = context.extensionSettings[MODULE_NAME];
     if (s.apiType === 'novelai-custom') s.apiType = 'novelai-direct';
+    if (!Object.hasOwn(s, 'promptGenSource')) {
+        s.promptGenSource = (String(s.promptGenEndpoint || '').trim() || String(s.promptGenApiKey || '').trim()) ? 'custom' : 'tavern';
+    }
     if (!Object.hasOwn(s, 'novelaiSize') && (Object.hasOwn(s, 'novelaiWidth') || Object.hasOwn(s, 'novelaiHeight'))) {
         const matched = findNovelAIPresetForDimensions(s.novelaiWidth, s.novelaiHeight);
         s.novelaiSize = matched ? matched.size : 'custom';
@@ -415,6 +602,9 @@ function getSettings() {
             s[key] = defaultSettings[key];
         }
     }
+    if (!['tavern', 'tavern-profile', 'custom'].includes(s.promptGenSource)) s.promptGenSource = 'tavern';
+    s.promptGenProfileId = String(s.promptGenProfileId || '');
+    if (!s.recentModels || typeof s.recentModels !== 'object' || Array.isArray(s.recentModels)) s.recentModels = {};
     if (!NOVELAI_SIZE_TIERS.some(([id]) => id === s.novelaiSize)) s.novelaiSize = 'normal';
     if (s.novelaiAspectRatio !== 'random' && !NOVELAI_ASPECT_RATIOS.includes(s.novelaiAspectRatio)) s.novelaiAspectRatio = '2:3';
     const rescaleNum = Number(s.novelaiCfgRescale);
@@ -452,12 +642,15 @@ function getSettings() {
     if (!Array.isArray(s.promptInstructionItems)) s.promptInstructionItems = [];
     for (const item of s.promptInstructionItems) ensurePromptInstructionDefaults(item);
     if (!s.promptInstructionItems.some(item => item.id === s.activePromptInstructionId)) s.activePromptInstructionId = 'builtin-image';
-    if (!Number.isFinite(Number(s.promptGenMaxTokens))) s.promptGenMaxTokens = 700;
+    if (!Number.isFinite(Number(s.promptGenMaxTokens))) s.promptGenMaxTokens = 1500;
     if (!Number.isFinite(Number(s.promptGenTemperature))) s.promptGenTemperature = 0.7;
     // «Авто» became on by default (prompt + picture after every reply): switch it on once for existing settings too.
     if (!s.promptAutoDefaultApplied) { s.promptAutoGenerate = true; s.promptAutoDefaultApplied = true; }
-    // The first version of the NovelAI tag prompt let the model invent phrases; move it to the current default.
-    if (String(s.wardrobeDescPromptNovelAI || '').startsWith('List ONLY the clothing in this picture as Danbooru-style tags')) s.wardrobeDescPromptNovelAI = defaultSettings.wardrobeDescPromptNovelAI;
+    // Move previous default NovelAI outfit prompts (that still allowed fabric/texture tags) to the texture-free default.
+    if (String(s.wardrobeDescPromptNovelAI || '').startsWith('List ONLY the clothing in this picture as Danbooru-style tags')
+        || String(s.wardrobeDescPromptNovelAI || '').includes('ribbed sweater, cardigan, jacket, leather jacket')) {
+        s.wardrobeDescPromptNovelAI = defaultSettings.wardrobeDescPromptNovelAI;
+    }
         for (const npc of (s.npcReferences || [])) {
         ensureNpcDefaults(npc);
 
@@ -1006,18 +1199,136 @@ async function fetchDescriptionModels() {
     }
 }
 
+function extractChatCompletionText(result, label = 'Model') {
+    const choice = result?.choices?.[0];
+    if (choice?.finish_reason === 'length') {
+        iigLog('WARN', `${label}: ответ оборван по лимиту max_tokens (finish_reason=length)`);
+    }
+    const content = choice?.message?.content;
+    if (Array.isArray(content)) {
+        return content.map(part => (typeof part === 'string' ? part : part?.text || '')).join('').trim();
+    }
+    return String(content || '').trim();
+}
+
+function getSillyTavernConnectionProfiles(context = SillyTavern.getContext()) {
+    try {
+        const supported = context?.ConnectionManagerRequestService?.getSupportedProfiles?.();
+        if (Array.isArray(supported) && supported.length > 0) {
+            return supported.filter(p => p && p.id && p.name);
+        }
+    } catch (_) { /* Connection Manager disabled or unavailable */ }
+    const raw = context?.extensionSettings?.connectionManager?.profiles;
+    return Array.isArray(raw) ? raw.filter(p => p && p.id && p.name) : [];
+}
+
+function buildTavernStatusRequestBody(context, profile = null) {
+    if (!profile) {
+        const o = context?.chatCompletionSettings || {};
+        if (!o.chat_completion_source) return null;
+        return {
+            chat_completion_source: o.chat_completion_source,
+            custom_url: o.custom_url,
+            custom_include_headers: o.custom_include_headers,
+            reverse_proxy: o.reverse_proxy,
+            proxy_password: o.proxy_password,
+            pollinations_endpoint: o.pollinations_endpoint,
+            azure_base_url: o.azure_base_url,
+            azure_deployment_name: o.azure_deployment_name,
+            azure_api_version: o.azure_api_version,
+        };
+    }
+    const apiMap = context?.CONNECT_API_MAP?.[profile.api];
+    if (!apiMap || apiMap.selected !== 'openai' || !apiMap.source) return null;
+    const body = {
+        chat_completion_source: apiMap.source,
+        secret_id: profile['secret-id'],
+        custom_url: profile['api-url'],
+    };
+    const proxies = context?.chatCompletionSettings?.proxies;
+    if (profile.proxy && Array.isArray(proxies)) {
+        const proxyPreset = proxies.find(p => p && p.name === profile.proxy);
+        if (proxyPreset?.url) {
+            body.reverse_proxy = proxyPreset.url;
+            if (proxyPreset.password) body.proxy_password = proxyPreset.password;
+        }
+    }
+    return body;
+}
+
+function extractModelIdsFromStatusPayload(payload) {
+    const rawList = Array.isArray(payload?.data)
+        ? payload.data
+        : Array.isArray(payload?.data?.data)
+            ? payload.data.data
+            : Array.isArray(payload?.models)
+                ? payload.models
+                : [];
+    const ids = [];
+    const seen = new Set();
+    for (const entry of rawList) {
+        const id = typeof entry === 'string' ? entry : String(entry?.id || entry?.name || '').trim();
+        if (!id || seen.has(id) || isImageModel(id)) continue;
+        seen.add(id);
+        ids.push(id);
+    }
+    return ids;
+}
+
 async function fetchPromptGenerationModels() {
     const settings = getSettings();
-    const endpoint = settings.promptGenEndpoint || settings.endpoint;
-    const apiKey = settings.promptGenApiKey || settings.apiKey;
-    if (!endpoint || !apiKey) return [];
-    const response = await fetch(buildOpenAIUrl(endpoint, 'models'), {
-        method: 'GET',
-        headers: buildAuthHeaders(apiKey),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    return (data.data || []).filter(model => model?.id && !isImageModel(model.id)).map(model => String(model.id));
+    const source = settings.promptGenSource || 'tavern';
+    if (source === 'custom') {
+        const endpoint = settings.promptGenEndpoint || settings.endpoint;
+        const apiKey = settings.promptGenApiKey || settings.apiKey;
+        if (!endpoint || !apiKey) return [];
+        const response = await fetch(buildOpenAIUrl(endpoint, 'models'), {
+            method: 'GET',
+            headers: buildAuthHeaders(apiKey),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        return extractModelIdsFromStatusPayload(data);
+    }
+
+    const context = SillyTavern.getContext();
+    let profile = null;
+    if (source === 'tavern-profile') {
+        const profileId = String(settings.promptGenProfileId || '').trim();
+        if (!profileId) throw new Error('Выберите профиль подключения SillyTavern');
+        profile = getSillyTavernConnectionProfiles(context).find(p => p.id === profileId) || null;
+        if (!profile) throw new Error('Выбранный профиль подключения SillyTavern не найден');
+    }
+
+    const statusBody = buildTavernStatusRequestBody(context, profile);
+    let ids = [];
+    if (statusBody) {
+        const headers = typeof context?.getRequestHeaders === 'function'
+            ? context.getRequestHeaders()
+            : { 'Content-Type': 'application/json' };
+        const response = await fetch('/api/backends/chat-completions/status', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(statusBody),
+        });
+        if (response.ok) {
+            const data = await response.json().catch(() => null);
+            ids = extractModelIdsFromStatusPayload(data);
+        }
+    }
+
+    if (ids.length === 0 && source === 'tavern' && typeof document !== 'undefined') {
+        const src = context?.chatCompletionSettings?.chat_completion_source || '';
+        const domSelect = document.querySelector(`#model_${src}_select, #custom_model_id`);
+        if (domSelect && domSelect.options) {
+            ids = Array.from(domSelect.options).map(opt => String(opt.value || '').trim()).filter(id => id && !isImageModel(id));
+        }
+    }
+    if (ids.length === 0) {
+        const fallbackModel = profile?.model || context?.getChatCompletionModel?.() || '';
+        if (fallbackModel) ids = [String(fallbackModel)];
+    }
+    return ids;
 }
 
 const PROMPT_GEN_SYSTEM = [
@@ -1036,7 +1347,12 @@ function isNovelAIPromptTarget(settings = getSettings()) {
 /** What the prompt model must write for the selected image API: tags for NovelAI, a text description for the rest. */
 function imagePromptTargetHint(settings = getSettings()) {
     if (isNovelAIPromptTarget(settings)) {
-        return 'Target image model: NovelAI (anime, tag-based). Write comma-separated English tags. If several characters are in the picture, write the shared scene first, then one block per character, separated by " | ".';
+        return [
+            'Target image model: NovelAI (anime, tag-based). Write comma-separated English tags. If several characters are in the picture, write the shared scene first, then one block per character, separated by " | ".',
+            'Put ONLY shared composition, setting, lighting and camera in the base part before "|"; NEVER put one person\'s clothes, accessories or hair/eye details into the base part, or they will bleed onto other characters and NPCs.',
+            'Start every "|" character block with the count tag (1girl/1boy) and that character\'s exact name, followed by their pose, expression and action; do not invent new clothes if their outfit is already managed by the extension.',
+            'If a dog or other animal appears in the scene, keep it strictly 2D anime style matching the artwork — NEVER use realistic, photorealistic, photo, detailed fur, realistic fur or 3d.',
+        ].join(' ');
     }
     const model = String((settings.apiType === 'naistera' ? settings.naisteraModel : settings.model) || '').toLowerCase();
     const name = /gpt-image|dall-e|gpt-4o|gpt-5/.test(model) ? 'GPT Image'
@@ -1082,10 +1398,22 @@ function getPromptGenerationContext(message, instruction, settings = getSettings
         return `${role}: ${String(item.mes || '').trim()}`;
     }).filter(Boolean).join('\n\n');
     const targetHint = imagePromptTargetHint(settings);
-    const fixed = getFixedAppearances(`${recentMessages}\n${String(message?.mes || '')}`, settings);
+    const sceneText = `${recentMessages}\n${String(message?.mes || '')}`;
+    const fixed = getFixedAppearances(sceneText, settings);
     const fixedBlock = fixed.length
         ? `<fixed_appearance>\n${fixed.map(item => `${item.name}: ${item.appearance}`).join('\n')}\n</fixed_appearance>\n`
             + 'The look of these characters is added to the image automatically and must stay the same in every picture. When one of them is in the picture, write their name exactly as listed (as its own tag in tag prompts), then pose, expression, outfit and action. Do NOT describe or change their hair, eyes, skin, face or body.'
+        : '';
+    const knownNames = [];
+    for (const npc of settings.npcReferences || []) {
+        if (!npc?.enabled || !npc.name) continue;
+        const aliases = typeof getNpcAliases === 'function' ? getNpcAliases(npc) : [];
+        if (typeof namesAppearInPrompt === 'function' ? namesAppearInPrompt([npc.name, ...aliases], sceneText) : sceneText.toLowerCase().includes(npc.name.toLowerCase())) {
+            if (!fixed.some(f => f.name === npc.name)) knownNames.push(npc.name);
+        }
+    }
+    const knownBlock = knownNames.length
+        ? `<known_characters>\n${knownNames.join(', ')}\n</known_characters>\nUse these exact character/NPC names in the prompt when they appear in the scene so their visual references and saved outfits attach properly; do not rename them or invent conflicting clothes/accessories.`
         : '';
     return [
         `Character: ${character?.name || 'Unknown'}`,
@@ -1094,6 +1422,7 @@ function getPromptGenerationContext(message, instruction, settings = getSettings
         `<message_to_illustrate>\n${String(message?.mes || '').trim()}\n</message_to_illustrate>`,
         `<prompt_instruction>\n${instruction.prompt}\n</prompt_instruction>`,
         fixedBlock,
+        knownBlock,
         targetHint,
         'Do not continue the roleplay. Write ONLY the image-generation prompt for <message_to_illustrate> now.',
     ].filter(Boolean).join('\n\n');
@@ -1148,40 +1477,152 @@ async function readChatCompletionStream(response, onChunk) {
     return text;
 }
 
+async function drainTavernStream(gen, onChunk) {
+    let text = '';
+    for await (const chunk of gen()) {
+        text = String(chunk?.text || text);
+        onChunk?.(text);
+    }
+    return text.trim();
+}
+
+function buildTavernChatPayload(context, messages, maxTokens, temperature, modelOverride = '', stream = false) {
+    const o = context?.chatCompletionSettings || {};
+    const num = v => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? undefined : Number(v));
+    const selectedModel = String(modelOverride || '').trim();
+    return {
+        stream,
+        messages,
+        max_tokens: maxTokens,
+        model: selectedModel || (typeof context?.getChatCompletionModel === 'function' ? context.getChatCompletionModel() : undefined),
+        chat_completion_source: o.chat_completion_source,
+        temperature: Number.isFinite(temperature) ? temperature : num(o.temp_openai),
+        top_p: num(o.top_p_openai),
+        custom_url: o.custom_url,
+        custom_include_body: o.custom_include_body,
+        custom_exclude_body: o.custom_exclude_body,
+        custom_include_headers: o.custom_include_headers,
+        custom_prompt_post_processing: o.custom_prompt_post_processing,
+        reverse_proxy: o.reverse_proxy,
+        proxy_password: o.proxy_password,
+        vertexai_auth_mode: o.vertexai_auth_mode,
+        vertexai_region: o.vertexai_region,
+        vertexai_express_project_id: o.vertexai_express_project_id,
+    };
+}
+
 async function generateImagePromptForMessage(messageId, signal, onChunk = null) {
     const context = SillyTavern.getContext();
     const message = context.chat?.[messageId];
     if (!message) throw new Error('Сообщение не найдено');
     const settings = getSettings();
     const instruction = getActivePromptInstruction();
-    const endpoint = settings.promptGenEndpoint || settings.endpoint;
-    const apiKey = settings.promptGenApiKey || settings.apiKey;
-    const model = settings.promptGenModel;
-    if (!endpoint) throw new Error('Не настроен endpoint модели промпта');
-    if (!apiKey) throw new Error('Не настроен API ключ модели промпта');
-    if (!model) throw new Error('Не выбрана модель промпта');
+    const source = settings.promptGenSource || 'tavern';
+    const temperature = Math.max(0, Math.min(2, Number(settings.promptGenTemperature) || 0.7));
+    const maxTokens = Math.max(64, Math.min(8192, Number(settings.promptGenMaxTokens) || 1500));
+    const selectedModel = String(settings.promptGenModel || '').trim();
+    const messages = [
+        { role: 'system', content: PROMPT_GEN_SYSTEM },
+        { role: 'user', content: getPromptGenerationContext(message, instruction, settings) },
+    ];
 
-    const response = await fetch(buildOpenAIUrl(endpoint, 'chat/completions'), {
-        method: 'POST',
-        headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-            model,
-            temperature: Math.max(0, Math.min(2, Number(settings.promptGenTemperature) || 0.7)),
-            max_tokens: Math.max(64, Math.min(4000, Number(settings.promptGenMaxTokens) || 700)),
-            messages: [
-                { role: 'system', content: PROMPT_GEN_SYSTEM },
-                { role: 'user', content: getPromptGenerationContext(message, instruction, settings) },
-            ],
-            ...(onChunk ? { stream: true } : {}),
-        }),
-        signal,
-    });
-    if (!response.ok) throw new Error(`Prompt API (${response.status}): ${(await response.text().catch(() => '')).slice(0, 500)}`);
-    // Some proxies ignore stream:true and answer with plain JSON
-    const isStream = onChunk && response.body && /event-stream/i.test(response.headers.get('content-type') || '');
-    const answer = isStream
-        ? (await readChatCompletionStream(response, onChunk)).trim()
-        : (await response.json()).choices?.[0]?.message?.content?.trim();
+    let answer = '';
+    let gotChunk = false;
+    const watch = onChunk ? (text => { if (text) gotChunk = true; onChunk(text); }) : null;
+
+    if (source === 'tavern-profile') {
+        const profileId = String(settings.promptGenProfileId || '').trim();
+        if (!profileId) throw new Error('Выберите профиль подключения SillyTavern');
+        if (!context.ConnectionManagerRequestService?.sendRequest) {
+            throw new Error('Менеджер подключений SillyTavern недоступен');
+        }
+        const overridePayload = { temperature, ...(selectedModel ? { model: selectedModel } : {}) };
+        if (watch) {
+            try {
+                const res = await context.ConnectionManagerRequestService.sendRequest(
+                    profileId, messages, maxTokens,
+                    { stream: true, signal, extractData: true, includePreset: false, includeInstruct: true },
+                    overridePayload,
+                );
+                answer = typeof res === 'function'
+                    ? await drainTavernStream(res, watch)
+                    : String(typeof res === 'string' ? res : res?.content || '').trim();
+            } catch (error) {
+                if (signal?.aborted || gotChunk) throw error;
+                iigLog('WARN', `Prompt gen profile stream failed, retrying non-stream: ${error.message}`);
+            }
+        }
+        if (!answer) {
+            const res = await context.ConnectionManagerRequestService.sendRequest(
+                profileId, messages, maxTokens,
+                { stream: false, signal, extractData: true, includePreset: false, includeInstruct: true },
+                overridePayload,
+            );
+            answer = String(typeof res === 'string' ? res : res?.content || '').trim();
+        }
+    } else if (source === 'tavern') {
+        if (context.mainApi === 'openai' && context.ChatCompletionService?.processRequest && context.chatCompletionSettings) {
+            if (watch) {
+                try {
+                    const res = await context.ChatCompletionService.processRequest(
+                        buildTavernChatPayload(context, messages, maxTokens, temperature, selectedModel, true),
+                        {}, true, signal,
+                    );
+                    answer = typeof res === 'function'
+                        ? await drainTavernStream(res, watch)
+                        : String(typeof res === 'string' ? res : res?.content || '').trim();
+                } catch (error) {
+                    if (signal?.aborted || gotChunk) throw error;
+                    iigLog('WARN', `Prompt gen tavern stream failed, retrying non-stream: ${error.message}`);
+                }
+            }
+            if (!answer) {
+                const res = await context.ChatCompletionService.processRequest(
+                    buildTavernChatPayload(context, messages, maxTokens, temperature, selectedModel, false),
+                    {}, true, signal,
+                );
+                answer = String(typeof res === 'string' ? res : res?.content || '').trim();
+            }
+        } else if (typeof context.generateRaw === 'function') {
+            answer = String(await context.generateRaw({
+                systemPrompt: PROMPT_GEN_SYSTEM,
+                prompt: messages[1].content,
+                responseLength: maxTokens,
+                trimNames: false,
+            }) || '').trim();
+        } else {
+            throw new Error('Подключите модель чата в SillyTavern или выберите свой API');
+        }
+    } else {
+        const endpoint = settings.promptGenEndpoint || settings.endpoint;
+        const apiKey = settings.promptGenApiKey || settings.apiKey;
+        if (!endpoint) throw new Error('Не настроен endpoint модели промпта');
+        if (!apiKey) throw new Error('Не настроен API ключ модели промпта');
+        if (!selectedModel) throw new Error('Не выбрана модель промпта');
+
+        const response = await fetch(buildOpenAIUrl(endpoint, 'chat/completions'), {
+            method: 'POST',
+            headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+                model: selectedModel,
+                temperature,
+                max_tokens: maxTokens,
+                messages,
+                ...(onChunk ? { stream: true } : {}),
+            }),
+            signal,
+        });
+        if (!response.ok) {
+            const detail = (await response.text().catch(() => '')).slice(0, 500).replaceAll(apiKey, '[redacted]');
+            throw new Error(`Prompt API (${response.status}): ${detail}`);
+        }
+        // Some proxies ignore stream:true and answer with plain JSON
+        const isStream = onChunk && response.body && /event-stream/i.test(response.headers.get('content-type') || '');
+        answer = isStream
+            ? (await readChatCompletionStream(response, onChunk)).trim()
+            : extractChatCompletionText(await response.json(), 'Генератор промпта');
+    }
+
     const cleaned = await cleanGeneratedImagePrompt(answer);
     const prompt = cleaned.prompt;
     if (!prompt) throw new Error('Модель промпта вернула пустой ответ');
@@ -2120,16 +2561,19 @@ function getVisionPrompt(kind, settings = getSettings(), format = getVisionDescF
 
 /** NovelAI tags come back as one clean comma-separated line (no "Tags:" label, numbering, line breaks or final dot). */
 function cleanVisionAnswer(text, settings = getSettings(), format = getVisionDescFormat(settings)) {
-    const answer = String(text || '').trim();
+    const answer = String(text || '')
+        .replace(/<(think|thinking|thought)>[\s\S]*?<\/\1>/gi, '')
+        .trim();
     if (format !== 'novelai') return answer;
+    const textureTagPattern = /\b(?:fabric|cloth|knit|knitted|woven|surface|detailed|realistic)?\s*textures?\b|\btextured\b/i;
     return answer
         .replace(/```[a-z]*|```/gi, '')
         .replace(/^\s*(?:tags?|outfit|hairstyle|appearance)\s*:\s*/i, '')
         .split(/\n+/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean).join(', ')
         .split(',')
-        // NovelAI style: lowercase, spaces instead of Danbooru underscores ("pleated_skirt" → "pleated skirt"), no duplicates.
+        // NovelAI style: lowercase, spaces instead of Danbooru underscores ("pleated_skirt" → "pleated skirt"), no duplicates or texture tags.
         .map(tag => tag.trim().replace(/[.;]+$/, '').replace(/(\p{L})_(?=\p{L})/gu, '$1 ').replace(/\s+/g, ' ').toLowerCase())
-        .filter((tag, index, all) => tag && all.indexOf(tag) === index)
+        .filter((tag, index, all) => tag && !textureTagPattern.test(tag) && all.indexOf(tag) === index)
         .join(', ');
 }
 
@@ -2196,7 +2640,7 @@ async function refineAppearanceTags(current, wishes) {
     const request = String(wishes || '').trim();
     if (!base) throw new Error('Сначала заполните внешность или нажмите «Описать по аватарке»');
     if (!request) throw new Error('Напишите, что уточнить');
-    const answer = await generateShortTextWithModel(buildAppearanceRefineRequest(base, request), { maxTokens: 700 });
+    const answer = await generateShortTextWithModel(buildAppearanceRefineRequest(base, request), { maxTokens: 2048 });
     const refined = cleanRefinedAppearance(answer);
     if (!refined) throw new Error('Модель не вернула теги');
     iigLog('INFO', `Appearance refined: ${refined}`);
@@ -2235,11 +2679,11 @@ async function describeAppearance({ image = '', cardText = '', format = getProfi
     const response = await fetch(buildOpenAIUrl(endpoint, 'chat/completions'), {
         method: 'POST',
         headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ model, max_tokens: 500, temperature: 0.3, messages: [{ role: 'user', content: instruction }] }),
+        body: JSON.stringify({ model, max_tokens: 2048, temperature: 0.3, messages: [{ role: 'user', content: instruction }] }),
     });
     if (!response.ok) throw new Error(`API ошибка (${response.status}): ${(await response.text().catch(() => '?')).slice(0, 300)}`);
     const result = await response.json();
-    const description = cleanVisionAnswer(result.choices?.[0]?.message?.content, settings, format);
+    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Описание внешности'), settings, format);
     if (!description) throw new Error('Модель вернула пустой ответ');
     return description;
 }
@@ -2264,7 +2708,7 @@ async function generateHairstyleDescription(itemId) {
         headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
             model,
-            max_tokens: 500,
+            max_tokens: 2048,
             temperature: 0.3,
             messages: [{
                 role: 'user',
@@ -2278,7 +2722,7 @@ async function generateHairstyleDescription(itemId) {
 
     if (!response.ok) throw new Error(`API ошибка (${response.status}): ${await response.text().catch(() => '?')}`);
     const result = await response.json();
-    const description = cleanVisionAnswer(result.choices?.[0]?.message?.content, settings);
+    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Описание причёски'), settings);
     if (!description) throw new Error('Модель вернула пустой ответ');
 
     iigLog('INFO', `Generated hairstyle description for "${item.name}": ${description.substring(0, 100)}...`);
@@ -2372,7 +2816,7 @@ async function generateWardrobeDescription(itemId) {
         headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
             model,
-            max_tokens: 500,
+            max_tokens: 2048,
             temperature: 0.3,
             messages: [{
                 role: 'user',
@@ -2386,7 +2830,7 @@ async function generateWardrobeDescription(itemId) {
 
     if (!response.ok) throw new Error(`API ошибка (${response.status}): ${await response.text().catch(() => '?')}`);
     const result = await response.json();
-    const description = cleanVisionAnswer(result.choices?.[0]?.message?.content, settings);
+    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Описание причёски'), settings);
     if (!description) throw new Error('Модель вернула пустой ответ');
 
     iigLog('INFO', `Generated wardrobe description for "${item.name}": ${description.substring(0, 100)}...`);
@@ -2423,7 +2867,7 @@ async function generateVisionDescriptionFromImage(imageData, promptText, format 
         headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
             model,
-            max_tokens: 500,
+            max_tokens: 2048,
             temperature: 0.3,
             messages: [{
                 role: 'user',
@@ -2440,7 +2884,7 @@ async function generateVisionDescriptionFromImage(imageData, promptText, format 
     }
 
     const result = await response.json();
-    const description = cleanVisionAnswer(result.choices?.[0]?.message?.content, settings, format);
+    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Vision-описание'), settings, format);
     if (!description) throw new Error('Модель вернула пустой ответ');
     return description;
 }
@@ -2935,6 +3379,7 @@ const FULL_PRESET_EXCLUDED_KEYS = new Set([
     // Preset storage itself and pure UI state
     'apiPresets', 'fullPresets', 'activeFullPresetId', 'collapsedSections',
     'settingsUiState', 'wardrobeSort', 'wardrobeDockCollapsed', 'wardrobeTagsVisible', 'promptAppearanceOpen',
+    'recentModels',
 ]);
 
 function getFullPresetKeys() {
@@ -3112,9 +3557,11 @@ const FAQ_HINTS = Object.freeze({
         '#iig_image_size': 'Разрешение. 1K, 2K или 4K (поддержка зависит от модели).',
     },
     prompt_generator: {
-        '#iig_prompt_gen_endpoint': 'Endpoint модели, которая генерирует prompt картинки из сообщения.',
+        '#iig_prompt_gen_source': 'Откуда брать подключение: текущее подключение SillyTavern, сохранённый профиль SillyTavern (без передачи ключей наружу) или свой API.',
+        '#iig_prompt_gen_profile': 'Профиль подключения из Connection Manager SillyTavern. Ключи остаются в секретах сервера SillyTavern.',
+        '#iig_prompt_gen_endpoint': 'Endpoint модели, которая генерирует prompt картинки из сообщения (для режима «Свой API»).',
         '#iig_prompt_instruction_select': 'Шаблон инструкции (обычная картинка, комикс и т.д.).',
-        '#iig_prompt_gen_max_tokens': 'Максимальная длина prompt (64–4000).',
+        '#iig_prompt_gen_max_tokens': 'Максимальная длина prompt (64–8192).',
     },
     style: {
         '#iig_default_style': 'Стиль по умолчанию (например, "anime", "3d render"). Можно оставить пустым.',
@@ -3630,7 +4077,7 @@ function parseGeneratedNameList(text, existing = [], mainName = '') {
 }
 
 /** Short text answer: the wardrobe-description model if it is set up, otherwise the main chat model of SillyTavern. */
-async function generateShortTextWithModel(promptText, { maxTokens = 600 } = {}) {
+async function generateShortTextWithModel(promptText, { maxTokens = 2048 } = {}) {
     const settings = getSettings();
     const endpoint = settings.wardrobeDescEndpoint || settings.endpoint;
     const apiKey = settings.wardrobeDescApiKey || settings.apiKey;
@@ -3643,8 +4090,7 @@ async function generateShortTextWithModel(promptText, { maxTokens = 600 } = {}) 
         });
         if (!response.ok) throw new Error(`API ошибка (${response.status}): ${(await response.text().catch(() => '?')).slice(0, 300)}`);
         const result = await response.json();
-        const text = result.choices?.[0]?.message?.content;
-        const answer = (Array.isArray(text) ? text.map(part => part?.text || '').join('') : String(text || '')).trim();
+        const answer = extractChatCompletionText(result, 'Короткий текст');
         if (!answer) throw new Error('Модель вернула пустой ответ');
         return answer;
     }
@@ -8005,7 +8451,6 @@ function renderPromptInstructionEditor() {
     const settings = getSettings();
     const select = document.getElementById('iig_prompt_instruction_select');
     const name = document.getElementById('iig_prompt_instruction_name');
-    const kind = document.getElementById('iig_prompt_instruction_kind');
     const promptText = document.getElementById('iig_prompt_instruction_text');
     const remove = document.getElementById('iig_prompt_instruction_delete');
     const restore = document.getElementById('iig_prompt_instruction_restore');
@@ -8017,7 +8462,6 @@ function renderPromptInstructionEditor() {
     if (!item) return;
     settings.activePromptInstructionId = item.id;
     if (name) name.value = item.name;
-    if (kind) kind.value = item.kind || 'custom';
     promptText.value = item.prompt;
     if (remove) remove.disabled = item.builtin;
     if (restore) restore.style.display = item.builtin ? '' : 'none';
@@ -8029,7 +8473,6 @@ function savePromptInstructionEditor() {
     if (!id) return;
     const item = updatePromptInstruction(id, {
         name: document.getElementById('iig_prompt_instruction_name')?.value,
-        kind: document.getElementById('iig_prompt_instruction_kind')?.value,
         prompt: document.getElementById('iig_prompt_instruction_text')?.value,
     });
     settings.activePromptInstructionId = id;
@@ -8119,6 +8562,51 @@ function selectAvatar(avatarFile) {
 
     const dropdown = document.getElementById('iig_avatar_dropdown');
     if (dropdown) dropdown.classList.remove('open');
+}
+
+function getBoundChatPersona(context = SillyTavern.getContext()) {
+    const power = context?.powerUserSettings || {};
+    const personas = power.personas && typeof power.personas === 'object' ? power.personas : null;
+    const exists = file => Boolean(file) && (!personas || Object.hasOwn(personas, file));
+
+    const chatLocked = String(context?.chatMetadata?.persona || '').trim();
+    if (exists(chatLocked)) return chatLocked;
+
+    const descriptions = power.persona_descriptions && typeof power.persona_descriptions === 'object'
+        ? power.persona_descriptions
+        : {};
+    const groupId = context?.groupId;
+    const charAvatar = context?.characters?.[context?.characterId]?.avatar;
+    const targetType = groupId ? 'group' : (charAvatar ? 'character' : '');
+    const targetId = groupId || charAvatar || '';
+    if (!targetType || !targetId) return '';
+
+    const matches = [];
+    for (const [file, info] of Object.entries(descriptions)) {
+        if (!exists(file)) continue;
+        const connections = Array.isArray(info?.connections) ? info.connections : [];
+        if (connections.some(conn => conn && conn.type === targetType && conn.id === targetId)) {
+            matches.push(file);
+        }
+    }
+    if (matches.length === 1 || (matches.length > 1 && !power.persona_allow_multi_connections)) {
+        return matches[0];
+    }
+    return '';
+}
+
+function syncUserPersonaFromChat(context = SillyTavern.getContext()) {
+    const bound = getBoundChatPersona(context);
+    if (!bound) return false;
+    const settings = getSettings();
+    if (settings.userAvatarFile === bound) return false;
+    if (typeof document !== 'undefined' && typeof selectAvatar === 'function') {
+        selectAvatar(bound);
+    } else {
+        settings.userAvatarFile = bound;
+        saveSettings();
+    }
+    return true;
 }
 
 function updateCharAvatarPreview() {
@@ -9015,15 +9503,29 @@ function createSettingsUI(replaceTarget = null) {
                         </div>
                         <div class="iig-collapsible-content">
                             <p class="hint">Отдельная текстовая модель создаёт prompt из сообщения. Она не изменяет основной текст чата.</p>
-                            <div class="flex-row"><label>Endpoint</label><input type="text" id="iig_prompt_gen_endpoint" class="text_pole flex1" value="${escapeHtml(settings.promptGenEndpoint || '')}" placeholder="Пусто = основной endpoint"></div>
-                            <div class="flex-row"><label>API ключ</label><input type="password" id="iig_prompt_gen_api_key" class="text_pole flex1" value="${escapeHtml(settings.promptGenApiKey || '')}" placeholder="Пусто = основной ключ"></div>
-                            <div class="flex-row"><label>Модель</label><select id="iig_prompt_gen_model" class="flex1"><option value="">-- Выберите текстовую модель --</option>${settings.promptGenModel ? `<option value="${escapeHtml(settings.promptGenModel)}" selected>${escapeHtml(settings.promptGenModel)}</option>` : ''}</select><button type="button" class="menu_button" id="iig_refresh_prompt_gen_models"><i class="fa-solid fa-arrows-rotate"></i></button></div>
+                            <div class="flex-row">
+                                <label>Подключение</label>
+                                <select id="iig_prompt_gen_source" class="flex1">
+                                    <option value="tavern" ${settings.promptGenSource === 'tavern' ? 'selected' : ''}>Подключение SillyTavern (текущее)</option>
+                                    <option value="tavern-profile" ${settings.promptGenSource === 'tavern-profile' ? 'selected' : ''}>Профиль подключения SillyTavern</option>
+                                    <option value="custom" ${settings.promptGenSource === 'custom' ? 'selected' : ''}>Свой API (Endpoint + ключ)</option>
+                                </select>
+                            </div>
+                            <div class="flex-row ${settings.promptGenSource !== 'tavern-profile' ? 'hidden' : ''}" id="iig_prompt_gen_profile_row">
+                                <label>Профиль SillyTavern</label>
+                                <select id="iig_prompt_gen_profile" class="flex1"></select>
+                                <button type="button" class="menu_button" id="iig_refresh_prompt_gen_profiles" title="Обновить список профилей SillyTavern"><i class="fa-solid fa-arrows-rotate"></i></button>
+                            </div>
+                            <div id="iig_prompt_gen_custom_section" class="${settings.promptGenSource !== 'custom' ? 'hidden' : ''}">
+                                <div class="flex-row"><label>Endpoint</label><input type="text" id="iig_prompt_gen_endpoint" class="text_pole flex1" value="${escapeHtml(settings.promptGenEndpoint || '')}" placeholder="Пусто = основной endpoint"></div>
+                                <div class="flex-row"><label>API ключ</label><input type="password" id="iig_prompt_gen_api_key" class="text_pole flex1" value="${escapeHtml(settings.promptGenApiKey || '')}" placeholder="Пусто = основной ключ"><div class="menu_button iig-key-toggle" id="iig_prompt_gen_key_toggle" title="Показать или скрыть ключ"><i class="fa-solid fa-eye"></i></div></div>
+                            </div>
+                            <div class="flex-row"><label>Модель</label><select id="iig_prompt_gen_model" class="flex1"><option value="">-- Модель подключения SillyTavern --</option>${settings.promptGenModel ? `<option value="${escapeHtml(settings.promptGenModel)}" selected>${escapeHtml(settings.promptGenModel)}</option>` : ''}</select><button type="button" class="menu_button" id="iig_refresh_prompt_gen_models" title="Загрузить список моделей"><i class="fa-solid fa-arrows-rotate"></i></button></div>
                             <div class="flex-row"><label>Инструкция</label><select id="iig_prompt_instruction_select" class="flex1"></select></div>
                             <div class="flex-row"><label>Название</label><input type="text" id="iig_prompt_instruction_name" class="text_pole flex1"></div>
-                            <div class="flex-row"><label>Тип</label><select id="iig_prompt_instruction_kind" class="flex1"><option value="image">Обычная картинка</option><option value="comic">Комикс</option><option value="custom">Своя</option></select></div>
                             <textarea id="iig_prompt_instruction_text" class="text_pole" rows="7" placeholder="Инструкция для текстовой модели..."></textarea>
                             <div class="iig-prompt-instruction-actions"><button type="button" class="menu_button" id="iig_prompt_instruction_save"><i class="fa-solid fa-floppy-disk"></i> Сохранить</button><button type="button" class="menu_button" id="iig_prompt_instruction_new"><i class="fa-solid fa-plus"></i> Создать свою</button><button type="button" class="menu_button" id="iig_prompt_instruction_restore"><i class="fa-solid fa-rotate-left"></i> Восстановить</button><button type="button" class="menu_button" id="iig_prompt_instruction_delete"><i class="fa-solid fa-trash"></i> Удалить</button></div>
-                            <div class="flex-row"><label>Max tokens</label><input type="number" id="iig_prompt_gen_max_tokens" class="text_pole" value="${escapeHtml(settings.promptGenMaxTokens)}" min="64" max="4000"></div>
+                            <div class="flex-row"><label>Max tokens</label><input type="number" id="iig_prompt_gen_max_tokens" class="text_pole" value="${escapeHtml(settings.promptGenMaxTokens)}" min="64" max="8192"></div>
                             <div class="flex-row"><label>Temperature</label><input type="number" id="iig_prompt_gen_temperature" class="text_pole" value="${escapeHtml(settings.promptGenTemperature)}" min="0" max="2" step="0.1"></div>
                         </div>
                     </div>
@@ -9489,9 +9991,40 @@ function bindSettingsEvents() {
         else { input.type = 'password'; icon.classList.replace('fa-eye-slash', 'fa-eye'); }
     });
 
+    const initModelDropdowns = () => {
+        const s = getSettings();
+        const stdEl = document.getElementById('iig_model');
+        if (stdEl) populateModelSelect(stdEl, stdEl._iigModelItems || [], { bucket: 'image', selectedValue: s.model || '', placeholder: 'Выберите модель' });
+
+        const naisteraEl = document.getElementById('iig_naistera_model');
+        if (naisteraEl) {
+            populateModelSelect(naisteraEl, naisteraEl._iigModelItems || [], {
+                bucket: 'naistera',
+                selectedValue: normalizeNaisteraModel(s.naisteraModel),
+                placeholder: 'Выберите модель',
+                getLabel: id => naisteraModelCatalog.get(id)?.name || id,
+            });
+        }
+
+        const novelaiEl = document.getElementById('iig_novelai_model');
+        if (novelaiEl) {
+            populateModelSelect(novelaiEl, NOVELAI_MODELS, {
+                bucket: 'novelai',
+                selectedValue: s.novelaiModel || 'nai-diffusion-5-full',
+                placeholder: null,
+            });
+        }
+
+        const descEl = document.getElementById('iig_wardrobe_desc_model');
+        if (descEl) populateModelSelect(descEl, descEl._iigModelItems || [], { bucket: 'wardrobeDesc', selectedValue: s.wardrobeDescModel || '', placeholder: '-- Выберите --' });
+    };
+
     document.getElementById('iig_model')?.addEventListener('change', (e) => {
         settings.model = e.target.value;
+        if (settings.model) recordRecentModel('image', settings.model);
         saveSettings();
+        const select = e.target;
+        populateModelSelect(select, select._iigModelItems || [], { bucket: 'image', selectedValue: settings.model, placeholder: 'Выберите модель' });
     });
 
     document.getElementById('iig_refresh_models')?.addEventListener('click', async (e) => {
@@ -9499,13 +10032,7 @@ function bindSettingsEvents() {
         try {
             const models = await fetchModels();
             const select = document.getElementById('iig_model');
-            const current = settings.model;
-            select.innerHTML = '<option value="">-- Выберите модель --</option>';
-            for (const m of models) {
-                const opt = document.createElement('option');
-                opt.value = m; opt.textContent = m; opt.selected = m === current;
-                select.appendChild(opt);
-            }
+            populateModelSelect(select, models, { bucket: 'image', selectedValue: settings.model || '', placeholder: '-- Выберите модель --' });
             toastr.success(`Найдено моделей: ${models.length}`, 'Генерация картинок');
         } catch (err) { toastr.error('Ошибка загрузки моделей'); }
         finally { btn.classList.remove('loading'); }
@@ -9513,7 +10040,15 @@ function bindSettingsEvents() {
 
     document.getElementById('iig_naistera_model')?.addEventListener('change', (e) => {
         settings.naisteraModel = normalizeNaisteraModel(e.target.value);
+        if (settings.naisteraModel) recordRecentModel('naistera', settings.naisteraModel);
         saveSettings();
+        const select = e.target;
+        populateModelSelect(select, select._iigModelItems || [], {
+            bucket: 'naistera',
+            selectedValue: settings.naisteraModel,
+            placeholder: 'Выберите модель',
+            getLabel: id => naisteraModelCatalog.get(id)?.name || id,
+        });
     });
 
     document.getElementById('iig_refresh_naistera_models')?.addEventListener('click', async (e) => {
@@ -9523,17 +10058,16 @@ function bindSettingsEvents() {
             const models = await fetchModels();
             const select = document.getElementById('iig_naistera_model');
             const current = normalizeNaisteraModel(settings.naisteraModel);
-            select.innerHTML = '<option value="">-- Выберите модель --</option>';
-            for (const model of models) {
-                const option = document.createElement('option');
-                option.value = model;
-                option.textContent = naisteraModelCatalog.get(model)?.name || model;
-                option.selected = model === current;
-                select.appendChild(option);
-            }
+            populateModelSelect(select, models, {
+                bucket: 'naistera',
+                selectedValue: current,
+                placeholder: '-- Выберите модель --',
+                getLabel: id => naisteraModelCatalog.get(id)?.name || id,
+            });
             if (!current && models.length > 0) {
-                settings.naisteraModel = models[0];
-                select.value = models[0];
+                const firstVal = select?.querySelector('option[value]:not([value=""])')?.value || models[0];
+                settings.naisteraModel = firstVal;
+                if (select) select.value = firstVal;
                 saveSettings();
             }
             toastr.success(`Найдено моделей Naistera: ${models.length}`, 'Генерация картинок');
@@ -9601,7 +10135,9 @@ function bindSettingsEvents() {
 
     document.getElementById('iig_novelai_model')?.addEventListener('change', (e) => {
         settings.novelaiModel = e.target.value;
+        if (settings.novelaiModel) recordRecentModel('novelai', settings.novelaiModel);
         saveSettings();
+        populateModelSelect(e.target, NOVELAI_MODELS, { bucket: 'novelai', selectedValue: settings.novelaiModel, placeholder: null });
         syncNovelAIControlsUI();
     });
     document.getElementById('iig_novelai_size')?.addEventListener('change', (e) => {
@@ -9692,10 +10228,89 @@ function bindSettingsEvents() {
 
     document.getElementById('iig_default_style')?.addEventListener('input', (e) => { settings.defaultStyle = e.target.value; saveSettings(); });
 
+    const promptGenModelPlaceholder = (source) => source === 'tavern'
+        ? '-- Модель подключения SillyTavern --'
+        : source === 'tavern-profile'
+            ? '-- Модель из выбранного профиля --'
+            : '-- Выберите текстовую модель --';
+
+    const renderPromptGenProfiles = () => {
+        const select = document.getElementById('iig_prompt_gen_profile');
+        if (!select) return;
+        const profiles = getSillyTavernConnectionProfiles();
+        const currentId = String(settings.promptGenProfileId || '');
+        select.innerHTML = '';
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = profiles.length ? '-- Выберите профиль SillyTavern --' : '-- Профили не найдены --';
+        select.appendChild(emptyOpt);
+        for (const profile of profiles) {
+            const opt = document.createElement('option');
+            opt.value = profile.id;
+            const meta = [profile.api, profile.model].filter(Boolean).join(' · ');
+            opt.textContent = meta ? `${profile.name} (${meta})` : profile.name;
+            select.appendChild(opt);
+        }
+        select.value = profiles.some(p => p.id === currentId) ? currentId : '';
+    };
+
+    const syncPromptGenConnectionUI = () => {
+        const s = getSettings();
+        const src = s.promptGenSource || 'tavern';
+        document.getElementById('iig_prompt_gen_profile_row')?.classList.toggle('hidden', src !== 'tavern-profile');
+        document.getElementById('iig_prompt_gen_custom_section')?.classList.toggle('hidden', src !== 'custom');
+        const sourceEl = document.getElementById('iig_prompt_gen_source');
+        if (sourceEl) sourceEl.value = src;
+        if (src === 'tavern-profile') renderPromptGenProfiles();
+        const modelEl = document.getElementById('iig_prompt_gen_model');
+        if (modelEl) {
+            populateModelSelect(modelEl, modelEl._iigModelItems || [], {
+                bucket: 'promptGen',
+                selectedValue: s.promptGenModel || '',
+                placeholder: promptGenModelPlaceholder(src),
+            });
+        }
+    };
+
+    document.getElementById('iig_prompt_gen_source')?.addEventListener('change', e => {
+        settings.promptGenSource = ['tavern', 'tavern-profile', 'custom'].includes(e.target.value) ? e.target.value : 'tavern';
+        saveSettings();
+        const modelEl = document.getElementById('iig_prompt_gen_model');
+        if (modelEl) modelEl._iigModelItems = [];
+        syncPromptGenConnectionUI();
+    });
+    document.getElementById('iig_prompt_gen_profile')?.addEventListener('change', e => {
+        settings.promptGenProfileId = e.target.value;
+        saveSettings();
+        const modelEl = document.getElementById('iig_prompt_gen_model');
+        if (modelEl) modelEl._iigModelItems = [];
+        syncPromptGenConnectionUI();
+    });
+    document.getElementById('iig_refresh_prompt_gen_profiles')?.addEventListener('click', () => {
+        renderPromptGenProfiles();
+        toastr.success(`Найдено профилей SillyTavern: ${getSillyTavernConnectionProfiles().length}`);
+    });
     document.getElementById('iig_prompt_gen_endpoint')?.addEventListener('input', e => { settings.promptGenEndpoint = e.target.value; saveSettings(); });
     document.getElementById('iig_prompt_gen_api_key')?.addEventListener('input', e => { settings.promptGenApiKey = e.target.value; saveSettings(); });
-    document.getElementById('iig_prompt_gen_model')?.addEventListener('change', e => { settings.promptGenModel = e.target.value; saveSettings(); });
-    document.getElementById('iig_prompt_gen_max_tokens')?.addEventListener('change', e => { settings.promptGenMaxTokens = Math.max(64, Math.min(4000, Number(e.target.value) || 700)); saveSettings(); });
+    document.getElementById('iig_prompt_gen_key_toggle')?.addEventListener('click', () => {
+        const input = document.getElementById('iig_prompt_gen_api_key');
+        const icon = document.querySelector('#iig_prompt_gen_key_toggle i');
+        if (!input) return;
+        if (input.type === 'password') { input.type = 'text'; icon?.classList.replace('fa-eye', 'fa-eye-slash'); }
+        else { input.type = 'password'; icon?.classList.replace('fa-eye-slash', 'fa-eye'); }
+    });
+    document.getElementById('iig_prompt_gen_model')?.addEventListener('change', e => {
+        settings.promptGenModel = e.target.value;
+        if (settings.promptGenModel) recordRecentModel('promptGen', settings.promptGenModel);
+        saveSettings();
+        const select = e.target;
+        populateModelSelect(select, select._iigModelItems || [], {
+            bucket: 'promptGen',
+            selectedValue: settings.promptGenModel,
+            placeholder: promptGenModelPlaceholder(settings.promptGenSource || 'tavern'),
+        });
+    });
+    document.getElementById('iig_prompt_gen_max_tokens')?.addEventListener('change', e => { settings.promptGenMaxTokens = Math.max(64, Math.min(8192, Number(e.target.value) || 1500)); saveSettings(); });
     document.getElementById('iig_prompt_gen_temperature')?.addEventListener('change', e => { settings.promptGenTemperature = Math.max(0, Math.min(2, Number(e.target.value) || 0.7)); saveSettings(); });
     document.getElementById('iig_prompt_instruction_select')?.addEventListener('change', e => { settings.activePromptInstructionId = e.target.value; saveSettings(); renderPromptInstructionEditor(); });
     document.getElementById('iig_prompt_instruction_save')?.addEventListener('click', savePromptInstructionEditor);
@@ -9723,11 +10338,10 @@ function bindSettingsEvents() {
         try {
             const models = await fetchPromptGenerationModels();
             const select = document.getElementById('iig_prompt_gen_model');
-            select.innerHTML = '<option value="">-- Выберите текстовую модель --</option>';
-            models.forEach(model => {
-                const option = document.createElement('option');
-                option.value = model; option.textContent = model; option.selected = model === settings.promptGenModel;
-                select.appendChild(option);
+            populateModelSelect(select, models, {
+                bucket: 'promptGen',
+                selectedValue: settings.promptGenModel || '',
+                placeholder: promptGenModelPlaceholder(settings.promptGenSource || 'tavern'),
             });
             toastr.success(`Найдено текстовых моделей: ${models.length}`);
         } catch (error) { toastr.error(`Ошибка загрузки моделей: ${error.message}`); }
@@ -9853,19 +10467,20 @@ function bindSettingsEvents() {
         else if (input) { input.type = 'password'; icon?.classList.replace('fa-eye-slash', 'fa-eye'); }
     });
 
-    document.getElementById('iig_wardrobe_desc_model')?.addEventListener('change', (e) => { settings.wardrobeDescModel = e.target.value; saveSettings(); });
+    document.getElementById('iig_wardrobe_desc_model')?.addEventListener('change', (e) => {
+        settings.wardrobeDescModel = e.target.value;
+        if (settings.wardrobeDescModel) recordRecentModel('wardrobeDesc', settings.wardrobeDescModel);
+        saveSettings();
+        const select = e.target;
+        populateModelSelect(select, select._iigModelItems || [], { bucket: 'wardrobeDesc', selectedValue: settings.wardrobeDescModel, placeholder: '-- Выберите --' });
+    });
 
     document.getElementById('iig_refresh_desc_models')?.addEventListener('click', async (e) => {
         const btn = e.currentTarget; btn.classList.add('loading');
         try {
             const models = await fetchDescriptionModels();
             const select = document.getElementById('iig_wardrobe_desc_model');
-            select.innerHTML = '<option value="">-- Выберите --</option>';
-            for (const m of models) {
-                const opt = document.createElement('option');
-                opt.value = m; opt.textContent = m; opt.selected = m === settings.wardrobeDescModel;
-                select.appendChild(opt);
-            }
+            populateModelSelect(select, models, { bucket: 'wardrobeDesc', selectedValue: settings.wardrobeDescModel || '', placeholder: '-- Выберите --' });
             toastr.success(`Найдено текстовых моделей: ${models.length}`);
         } catch (err) { toastr.error('Ошибка загрузки моделей'); }
         finally { btn.classList.remove('loading'); }
@@ -9942,9 +10557,16 @@ function bindSettingsEvents() {
 
         // Refresh model list then select
         if (modelEl) {
-            modelEl.innerHTML = `<option value="${s.model}" selected>${s.model}</option>`;
+            populateModelSelect(modelEl, modelEl._iigModelItems || [], { bucket: 'image', selectedValue: s.model || '', placeholder: 'Выберите модель' });
         }
-        if (naisteraModelEl) naisteraModelEl.innerHTML = `<option value="${escapeHtml(s.naisteraModel || '')}" selected>${escapeHtml(s.naisteraModel || 'Выберите модель')}</option>`;
+        if (naisteraModelEl) {
+            populateModelSelect(naisteraModelEl, naisteraModelEl._iigModelItems || [], {
+                bucket: 'naistera',
+                selectedValue: normalizeNaisteraModel(s.naisteraModel),
+                placeholder: 'Выберите модель',
+                getLabel: id => naisteraModelCatalog.get(id)?.name || id,
+            });
+        }
         if (naisteraAspectEl) naisteraAspectEl.value = s.naisteraAspectRatio || '1:1';
         if (naisteraPresetEl) naisteraPresetEl.value = NAISTERA_PRESETS.includes(String(s.naisteraPreset || '').toLowerCase()) ? String(s.naisteraPreset).toLowerCase() : '';
         if (naisteraNegativeEl) naisteraNegativeEl.value = s.naisteraNegativePrompt || '';
@@ -9952,8 +10574,12 @@ function bindSettingsEvents() {
         if (naisteraPollingEl) naisteraPollingEl.checked = !!s.naisteraPolling;
         if (naisteraCharAvatarEl) naisteraCharAvatarEl.checked = !!s.naisteraSendCharAvatar;
         if (naisteraUserAvatarEl) naisteraUserAvatarEl.checked = !!s.naisteraSendUserAvatar;
+        const novelaiModelEl = document.getElementById('iig_novelai_model');
+        if (novelaiModelEl) {
+            populateModelSelect(novelaiModelEl, NOVELAI_MODELS, { bucket: 'novelai', selectedValue: s.novelaiModel || 'nai-diffusion-5-full', placeholder: null });
+        }
         for (const [id, field] of [
-            ['model', 'novelaiModel'], ['size', 'novelaiSize'], ['aspect_ratio', 'novelaiAspectRatio'],
+            ['size', 'novelaiSize'], ['aspect_ratio', 'novelaiAspectRatio'],
             ['width', 'novelaiWidth'], ['height', 'novelaiHeight'],
             ['steps', 'novelaiSteps'], ['scale', 'novelaiScale'], ['cfg_rescale', 'novelaiCfgRescale'],
             ['sampler', 'novelaiSampler'], ['scheduler', 'novelaiScheduler'],
@@ -10037,6 +10663,8 @@ function bindSettingsEvents() {
     });
 
     // Render dynamic lists
+    initModelDropdowns();
+    syncPromptGenConnectionUI();
     renderNpcList();
     renderWardrobeGrid('char');
     renderWardrobeGrid('user');
@@ -11288,6 +11916,7 @@ async function refreshExtensionStylesheet() {
     getSettings();
 
     context.eventSource.on(context.event_types.APP_READY, () => {
+        syncUserPersonaFromChat();
         createSettingsUI();
         observeImageRegenButtons();
         addButtonsToExistingMessages();
@@ -11303,6 +11932,7 @@ async function refreshExtensionStylesheet() {
 
     context.eventSource.on(context.event_types.CHAT_CHANGED, () => {
         setTimeout(() => {
+            syncUserPersonaFromChat();
             observeImageRegenButtons();
             addButtonsToExistingMessages();
             promptPanels.clear();

@@ -21,6 +21,7 @@ const pendingAutoPrompts = new Set();
 // messageId → { panel, mesEl }: the panel lives inside the reply text and is put back when SillyTavern re-renders it.
 const promptPanels = new Map();
 let promptPanelObserver = null;
+let refreshApiPresetUIFromSettings = null;
 
 const logBuffer = [];
 const MAX_LOG_ENTRIES = 200;
@@ -1374,16 +1375,20 @@ function ensureStyleGalleryItemDefaults(item) {
     if (!item.id) item.id = 'style_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
     if (!Object.hasOwn(item, 'name')) item.name = 'Style';
     if (!Object.hasOwn(item, 'prompt')) item.prompt = '';
+    if (!Object.hasOwn(item, 'negativePrompt')) item.negativePrompt = '';
+    if (!Object.hasOwn(item, 'presetId')) item.presetId = '';
     if (!Object.hasOwn(item, 'previewData')) item.previewData = null;
     if (!Object.hasOwn(item, 'createdAt')) item.createdAt = Date.now();
 }
 
-function addStyleGalleryItem(name, promptText, previewData = null) {
+function addStyleGalleryItem(name, promptText, previewData = null, options = {}) {
     const settings = getSettings();
     const item = {
         id: 'style_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8),
         name: name || 'Style',
         prompt: promptText || '',
+        negativePrompt: String(options?.negativePrompt || '').trim(),
+        presetId: String(options?.presetId || '').trim(),
         previewData,
         createdAt: Date.now()
     };
@@ -1398,6 +1403,8 @@ function updateStyleGalleryItem(itemId, patch = {}) {
     if (!item) return null;
     if (Object.hasOwn(patch, 'name')) item.name = patch.name || 'Style';
     if (Object.hasOwn(patch, 'prompt')) item.prompt = patch.prompt || '';
+    if (Object.hasOwn(patch, 'negativePrompt')) item.negativePrompt = String(patch.negativePrompt || '').trim();
+    if (Object.hasOwn(patch, 'presetId')) item.presetId = String(patch.presetId || '').trim();
     if (Object.hasOwn(patch, 'previewData')) item.previewData = patch.previewData || null;
     saveSettings();
     return item;
@@ -1412,9 +1419,17 @@ function removeStyleGalleryItem(itemId) {
 
 function toggleActiveStyle(itemId) {
     const settings = getSettings();
-    if (!settings.activeStyleIds.includes(itemId)) settings.activeStyleIds.push(itemId);
+    const item = (settings.styleGalleryItems || []).find(entry => entry.id === itemId) || null;
+    const turningOn = !settings.activeStyleIds.includes(itemId);
+    if (turningOn) settings.activeStyleIds.push(itemId);
     else settings.activeStyleIds = settings.activeStyleIds.filter(id => id !== itemId);
     saveSettings();
+    let appliedPreset = null;
+    if (turningOn && item?.presetId && Array.isArray(settings.apiPresets)) {
+        const preset = settings.apiPresets.find(p => p.id === item.presetId);
+        if (preset && loadPreset(preset.id)) appliedPreset = preset;
+    }
+    return { active: turningOn, item, appliedPreset };
 }
 
 function getActiveStylePrompts() {
@@ -1479,10 +1494,25 @@ function addNegativeGalleryItem(name, promptText) {
     return item;
 }
 
-function getActiveNegativePrompt() {
-    const settings = getSettings();
-    const item = settings.negativeGalleryItems.find(candidate => candidate.id === settings.activeNegativeId);
-    return String(item?.prompt || '').trim();
+function getActiveStyleNegativePrompts(settings = getSettings()) {
+    const items = Array.isArray(settings?.styleGalleryItems) ? settings.styleGalleryItems : [];
+    const activeIds = Array.isArray(settings?.activeStyleIds) ? settings.activeStyleIds : [];
+    return activeIds
+        .map(id => items.find(item => item.id === id))
+        .map(item => String(item?.negativePrompt || '').trim())
+        .filter(Boolean);
+}
+
+function getActiveNegativePrompt(settings = getSettings()) {
+    const styleNegatives = getActiveStyleNegativePrompts(settings);
+    const items = Array.isArray(settings?.negativeGalleryItems) ? settings.negativeGalleryItems : [];
+    const globalItem = items.find(candidate => candidate.id === settings?.activeNegativeId);
+    const globalNegative = String(globalItem?.prompt || '').trim();
+    const parts = [];
+    for (const part of [...styleNegatives, globalNegative]) {
+        if (part && !parts.includes(part)) parts.push(part);
+    }
+    return parts.join(', ');
 }
 
 function getEffectiveNegativePrompt(tagNegativePrompt = '') {
@@ -2852,6 +2882,11 @@ function deletePreset(presetId) {
     const settings = getSettings();
     settings.apiPresets = settings.apiPresets.filter(p => p.id !== presetId);
     if (settings.activePresetId === presetId) settings.activePresetId = null;
+    if (Array.isArray(settings.styleGalleryItems)) {
+        for (const item of settings.styleGalleryItems) {
+            if (item && item.presetId === presetId) item.presetId = '';
+        }
+    }
     saveSettings();
 }
 
@@ -3084,6 +3119,7 @@ const FAQ_HINTS = Object.freeze({
     style: {
         '#iig_default_style': 'Стиль по умолчанию (например, "anime", "3d render"). Можно оставить пустым.',
         '#iig_style_prompt': 'Текст, который добавится к prompt при выборе этого стиля.',
+        '#iig_style_negative_prompt': 'Необязательный негатив, который включается автоматически вместе с этим стилем. Оставьте пустым, если стилю негатив не нужен.',
     },
     avatars: {
         '#iig_auto_detect_names': 'Авто-поиск имён в промпте и отправка их лиц как референсов.',
@@ -4185,7 +4221,9 @@ async function generateImageNaistera(prompt, style, refData, options = {}) {
     };
 
     const selectedGalleryNegative = options.negativePrompt == null
-        ? String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim()
+        ? (typeof getActiveNegativePrompt === 'function'
+            ? getActiveNegativePrompt(settings)
+            : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
         : String(options.negativePrompt || '').trim();
     const negativePrompt = selectedGalleryNegative || String(settings.naisteraNegativePrompt || '').trim();
     if (negativePrompt && modelInfo?.negativePrompt === true) body.negative_prompt = negativePrompt;
@@ -4508,7 +4546,9 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
     const effectiveSm = v4Plus ? false : !!settings.novelaiSm;
     const effectiveSmDyn = v4Plus ? false : !!settings.novelaiSmDyn;
     const negativeSource = (options.negativePrompt == null
-        ? String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim()
+        ? (typeof getActiveNegativePrompt === 'function'
+            ? getActiveNegativePrompt(settings)
+            : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
         : String(options.negativePrompt || '').trim()) || String(settings.novelaiNegativePrompt || '').trim();
     const body = {
         // "Text:" must be the very last thing in the prompt; several texts go one per paragraph.
@@ -4631,7 +4671,9 @@ async function generateImageOpenAI(prompt, style, refData, options = {}) {
     };
 
     const galleryNegative = options.negativePrompt == null
-        ? String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim()
+        ? (typeof getActiveNegativePrompt === 'function'
+            ? getActiveNegativePrompt(settings)
+            : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
         : String(options.negativePrompt || '').trim();
     if (galleryNegative) body.negative_prompt = galleryNegative;
 
@@ -4813,7 +4855,9 @@ async function generateImageOpenAIChat(prompt, style, refData, options = {}) {
     if (imageRefs.length) promptParts.push(buildReferenceLegend(imageRefs));
     promptParts.push(`[SCENE TO GENERATE]\n${prompt}`);
     const galleryNegative = options.negativePrompt == null
-        ? String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim()
+        ? (typeof getActiveNegativePrompt === 'function'
+            ? getActiveNegativePrompt(settings)
+            : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
         : String(options.negativePrompt || '').trim();
     if (galleryNegative) promptParts.push(`[NEGATIVE PROMPT: ${galleryNegative}]`);
     const fullPrompt = promptParts.join('\n\n');
@@ -7656,6 +7700,149 @@ function renderHairstyleDescriptionPanel(target) {
 // UI: AVATAR DROPDOWN
 // ============================================================
 
+function formatStylePresetLabel(preset) {
+    if (!preset) return '';
+    const model = preset.apiType === 'naistera'
+        ? preset.naisteraModel
+        : ['novelai', 'novelai-direct'].includes(preset.apiType)
+            ? preset.novelaiModel
+            : preset.model;
+    const meta = [preset.apiType, model].filter(Boolean).join(' · ');
+    return meta ? `${preset.name} (${meta})` : preset.name;
+}
+
+function openStyleDialog(renderContent) {
+    return new Promise((resolve) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'iig-style-dialog';
+        shieldFromDrawerAutoClose(dialog);
+        let settled = false;
+        const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            if (dialog.open) dialog.close();
+            dialog.remove();
+            resolve(value);
+        };
+        dialog.addEventListener('cancel', (e) => {
+            e.preventDefault();
+            finish(null);
+        });
+        dialog.addEventListener('click', (e) => {
+            if (e.target === dialog) finish(null);
+        });
+        document.body.appendChild(dialog);
+        renderContent(dialog, finish);
+        dialog.showModal();
+    });
+}
+
+function openStylePresetBindDialog(styleName) {
+    return openStyleDialog((dialog, finish) => {
+        const settings = getSettings();
+        const presets = Array.isArray(settings.apiPresets) ? settings.apiPresets : [];
+        const renderAsk = () => {
+            dialog.innerHTML = `
+                <div class="iig-style-dialog-box">
+                    <h4><i class="fa-solid fa-plug"></i> Профиль подключения</h4>
+                    <p class="iig-style-dialog-text">Привязать к стилю «<b>${escapeHtml(styleName)}</b>» профиль подключения?</p>
+                    <div class="iig-style-dialog-actions">
+                        <button type="button" class="menu_button iig-style-dialog-primary" data-act="yes">Да</button>
+                        <button type="button" class="menu_button" data-act="no">Нет</button>
+                    </div>
+                </div>
+            `;
+            dialog.querySelector('[data-act="yes"]')?.addEventListener('click', renderPick);
+            dialog.querySelector('[data-act="no"]')?.addEventListener('click', () => finish(''));
+        };
+        const renderPick = () => {
+            if (presets.length > 0) {
+                const defaultPresetId = presets.some(p => p.id === settings.activePresetId) ? settings.activePresetId : presets[0].id;
+                dialog.innerHTML = `
+                    <div class="iig-style-dialog-box">
+                        <h4><i class="fa-solid fa-plug"></i> Выберите профиль подключения</h4>
+                        <p class="iig-style-dialog-text">При включении стиля «<b>${escapeHtml(styleName)}</b>» выбранный профиль подключения применится автоматически:</p>
+                        <select id="iig_style_bind_preset_select" class="text_pole">
+                            ${presets.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === defaultPresetId ? 'selected' : ''}>${escapeHtml(formatStylePresetLabel(p))}</option>`).join('')}
+                        </select>
+                        <div class="iig-style-dialog-actions">
+                            <button type="button" class="menu_button iig-style-dialog-primary" data-act="bind">Привязать</button>
+                            <button type="button" class="menu_button" data-act="skip">Без профиля</button>
+                        </div>
+                    </div>
+                `;
+                dialog.querySelector('[data-act="bind"]')?.addEventListener('click', () => {
+                    const selectedId = dialog.querySelector('#iig_style_bind_preset_select')?.value || '';
+                    finish(selectedId);
+                });
+                dialog.querySelector('[data-act="skip"]')?.addEventListener('click', () => finish(''));
+            } else {
+                dialog.innerHTML = `
+                    <div class="iig-style-dialog-box">
+                        <h4><i class="fa-solid fa-plug"></i> Нет сохранённых профилей</h4>
+                        <p class="iig-style-dialog-text">Сохранённых профилей подключения пока нет. Можно сохранить текущие настройки API как новый профиль и сразу привязать его к стилю «<b>${escapeHtml(styleName)}</b>»:</p>
+                        <input type="text" id="iig_style_new_preset_name" class="text_pole" value="${escapeHtml(styleName)}" placeholder="Название профиля подключения...">
+                        <div class="iig-style-dialog-actions">
+                            <button type="button" class="menu_button iig-style-dialog-primary" data-act="create">Сохранить текущий и привязать</button>
+                            <button type="button" class="menu_button" data-act="skip">Без профиля</button>
+                        </div>
+                    </div>
+                `;
+                dialog.querySelector('[data-act="create"]')?.addEventListener('click', () => {
+                    const presetName = dialog.querySelector('#iig_style_new_preset_name')?.value?.trim() || styleName;
+                    const created = saveCurrentAsPreset(presetName);
+                    renderPresetSelect();
+                    finish(created.id);
+                });
+                dialog.querySelector('[data-act="skip"]')?.addEventListener('click', () => finish(''));
+            }
+        };
+        renderAsk();
+    }).then(result => result || '');
+}
+
+function openStyleEditDialog(item) {
+    return openStyleDialog((dialog, finish) => {
+        const presets = Array.isArray(getSettings().apiPresets) ? getSettings().apiPresets : [];
+        dialog.innerHTML = `
+            <div class="iig-style-dialog-box">
+                <h4><i class="fa-solid fa-pen"></i> Редактировать стиль</h4>
+                <label class="iig-style-dialog-field">
+                    <span>Название</span>
+                    <input type="text" id="iig_style_edit_name" class="text_pole" value="${escapeHtml(item.name || 'Style')}">
+                </label>
+                <label class="iig-style-dialog-field">
+                    <span>Prompt стиля</span>
+                    <textarea id="iig_style_edit_prompt" class="text_pole" rows="4">${escapeHtml(item.prompt || '')}</textarea>
+                </label>
+                <label class="iig-style-dialog-field">
+                    <span>Негативный промпт (необязательно)</span>
+                    <textarea id="iig_style_edit_negative" class="text_pole" rows="3" placeholder="Оставьте пустым, если стилю не нужен негатив...">${escapeHtml(item.negativePrompt || '')}</textarea>
+                </label>
+                <label class="iig-style-dialog-field">
+                    <span>Профиль подключения</span>
+                    <select id="iig_style_edit_preset" class="text_pole">
+                        <option value="">— Не привязан —</option>
+                        ${presets.map(p => `<option value="${escapeHtml(p.id)}" ${item.presetId === p.id ? 'selected' : ''}>${escapeHtml(formatStylePresetLabel(p))}</option>`).join('')}
+                    </select>
+                </label>
+                <div class="iig-style-dialog-actions">
+                    <button type="button" class="menu_button iig-style-dialog-primary" data-act="save">Сохранить</button>
+                    <button type="button" class="menu_button" data-act="cancel">Отмена</button>
+                </div>
+            </div>
+        `;
+        dialog.querySelector('[data-act="save"]')?.addEventListener('click', () => {
+            const name = dialog.querySelector('#iig_style_edit_name')?.value?.trim() || 'Style';
+            const promptText = dialog.querySelector('#iig_style_edit_prompt')?.value?.trim() || '';
+            const negativePrompt = dialog.querySelector('#iig_style_edit_negative')?.value?.trim() || '';
+            const presetId = dialog.querySelector('#iig_style_edit_preset')?.value || '';
+            finish({ name, prompt: promptText, negativePrompt, presetId });
+        });
+        dialog.querySelector('[data-act="cancel"]')?.addEventListener('click', () => finish(null));
+    });
+}
+
 function renderStyleGallery() {
     const settings = getSettings();
     const container = document.getElementById('iig_style_gallery_grid');
@@ -7664,6 +7851,7 @@ function renderStyleGallery() {
 
     const items = settings.styleGalleryItems || [];
     const activeIds = settings.activeStyleIds || [];
+    const presets = Array.isArray(settings.apiPresets) ? settings.apiPresets : [];
     if (activeInfo) {
         activeInfo.textContent = activeIds.length > 0
             ? `Активных стилей: ${activeIds.length}`
@@ -7671,13 +7859,19 @@ function renderStyleGallery() {
     }
 
     if (items.length === 0) {
-        container.innerHTML = '<div class="iig-style-empty">Нет стилей. Добавьте карточку с prompt стиля и, при желании, preview.</div>';
+        container.innerHTML = '<div class="iig-style-empty">Нет стилей. Добавьте карточку с prompt стиля и, при желании, негативом и профилем подключения.</div>';
         return;
     }
 
     container.innerHTML = items.map(item => {
         ensureStyleGalleryItemDefaults(item);
         const active = activeIds.includes(item.id);
+        const hasNeg = Boolean(String(item.negativePrompt || '').trim());
+        const linkedPreset = item.presetId ? presets.find(p => p.id === item.presetId) : null;
+        const badges = [
+            hasNeg ? `<span class="iig-style-badge iig-style-badge-neg" title="${escapeHtml(item.negativePrompt)}"><i class="fa-solid fa-ban"></i> Негатив</span>` : '',
+            linkedPreset ? `<span class="iig-style-badge iig-style-badge-preset" title="Профиль подключения: ${escapeHtml(linkedPreset.name)}"><i class="fa-solid fa-plug"></i> ${escapeHtml(linkedPreset.name)}</span>` : '',
+        ].filter(Boolean).join('');
         return `
             <div class="iig-style-card ${active ? 'active' : ''}" data-style-id="${escapeHtml(item.id)}" title="Нажмите, чтобы включить/выключить стиль">
                 <div class="iig-style-preview">
@@ -7689,6 +7883,7 @@ function renderStyleGallery() {
                 <div class="iig-style-body">
                     <div class="iig-style-name">${escapeHtml(item.name || 'Style')}</div>
                     <div class="iig-style-prompt">${escapeHtml(item.prompt || 'Без prompt')}</div>
+                    ${badges ? `<div class="iig-style-meta">${badges}</div>` : ''}
                 </div>
                 <div class="iig-style-actions">
                     <button type="button" class="menu_button iig-style-edit" title="Редактировать"><i class="fa-solid fa-pen"></i></button>
@@ -7702,19 +7897,21 @@ function renderStyleGallery() {
     container.querySelectorAll('.iig-style-card').forEach(card => {
         const itemId = card.dataset.styleId;
         card.addEventListener('click', () => {
-            toggleActiveStyle(itemId);
+            const result = toggleActiveStyle(itemId);
             renderStyleGallery();
+            if (result?.appliedPreset) {
+                refreshApiPresetUIFromSettings?.();
+                toastr.info(`Профиль подключения «${result.appliedPreset.name}» применён`, 'Галерея стилей', { timeOut: 2500 });
+            }
         });
 
-        card.querySelector('.iig-style-edit')?.addEventListener('click', (e) => {
+        card.querySelector('.iig-style-edit')?.addEventListener('click', async (e) => {
             e.stopPropagation();
             const item = getSettings().styleGalleryItems.find(i => i.id === itemId);
             if (!item) return;
-            const name = prompt('Название стиля:', item.name || 'Style');
-            if (name === null) return;
-            const promptText = prompt('Prompt стиля:', item.prompt || '');
-            if (promptText === null) return;
-            updateStyleGalleryItem(itemId, { name: name.trim() || 'Style', prompt: promptText.trim() });
+            const edited = await openStyleEditDialog(item);
+            if (!edited) return;
+            updateStyleGalleryItem(itemId, edited);
             renderStyleGallery();
             toastr.success('Стиль обновлён', 'Галерея стилей');
         });
@@ -8847,6 +9044,7 @@ function createSettingsUI(replaceTarget = null) {
                                 <input type="file" id="iig_style_preview_file" accept="image/*" style="display:none;">
                             </div>
                             <textarea id="iig_style_prompt" class="text_pole" rows="3" placeholder="Prompt стиля, например: cinematic anime style, soft lighting..."></textarea>
+                            <textarea id="iig_style_negative_prompt" class="text_pole" rows="2" placeholder="Негативный промпт стиля (необязательно)..."></textarea>
                             <div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0;gap:8px;">
                                 <span id="iig_style_gallery_active_info" class="hint">Активные стили не выбраны</span>
                                 <div class="menu_button" id="iig_style_clear_active"><i class="fa-solid fa-ban"></i> Снять все</div>
@@ -9536,17 +9734,25 @@ function bindSettingsEvents() {
         finally { button.classList.remove('loading'); }
     });
 
-    document.getElementById('iig_style_add')?.addEventListener('click', () => {
+    document.getElementById('iig_style_add')?.addEventListener('click', async () => {
         const nameInput = document.getElementById('iig_style_name');
         const promptInput = document.getElementById('iig_style_prompt');
+        const negativeInput = document.getElementById('iig_style_negative_prompt');
         const promptText = promptInput?.value?.trim() || '';
         if (!promptText) { toastr.warning('Введите prompt стиля', 'Галерея стилей'); return; }
         const name = nameInput?.value?.trim() || 'Style';
-        addStyleGalleryItem(name, promptText, null);
+        const negativePrompt = negativeInput?.value?.trim() || '';
+        const presetId = await openStylePresetBindDialog(name);
+        addStyleGalleryItem(name, promptText, null, { negativePrompt, presetId });
         if (nameInput) nameInput.value = '';
         if (promptInput) promptInput.value = '';
+        if (negativeInput) negativeInput.value = '';
         renderStyleGallery();
-        toastr.success(`Стиль "${name}" добавлен. Preview можно загрузить кнопкой картинки на карточке.`, 'Галерея стилей');
+        const linkedPreset = presetId ? getSettings().apiPresets?.find(p => p.id === presetId) : null;
+        const msg = linkedPreset
+            ? `Стиль «${name}» добавлен (профиль «${linkedPreset.name}» привязан).`
+            : `Стиль «${name}» добавлен. Preview можно загрузить кнопкой картинки на карточке.`;
+        toastr.success(msg, 'Галерея стилей');
     });
 
     document.getElementById('iig_style_clear_active')?.addEventListener('click', () => {
@@ -9704,6 +9910,70 @@ function bindSettingsEvents() {
     });
 
         // ===== PRESETS =====
+    const syncApiPresetUI = () => {
+        const s = getSettings();
+        const endpointEl = document.getElementById('iig_endpoint');
+        const apiKeyEl = document.getElementById('iig_api_key');
+        const apiTypeEl = document.getElementById('iig_api_type');
+        const modelEl = document.getElementById('iig_model');
+        const sizeEl = document.getElementById('iig_size');
+        const qualityEl = document.getElementById('iig_quality');
+        const aspectEl = document.getElementById('iig_aspect_ratio');
+        const imgSizeEl = document.getElementById('iig_image_size');
+        const naisteraModelEl = document.getElementById('iig_naistera_model');
+        const naisteraAspectEl = document.getElementById('iig_naistera_aspect_ratio');
+        const naisteraPresetEl = document.getElementById('iig_naistera_preset');
+        const naisteraNegativeEl = document.getElementById('iig_naistera_negative_prompt');
+        const naisteraDescriptionsEl = document.getElementById('iig_naistera_character_descriptions');
+        const naisteraPollingEl = document.getElementById('iig_naistera_polling');
+        const naisteraCharAvatarEl = document.getElementById('iig_naistera_send_char_avatar');
+        const naisteraUserAvatarEl = document.getElementById('iig_naistera_send_user_avatar');
+
+        if (endpointEl) endpointEl.value = s.endpoint || '';
+        if (apiKeyEl) apiKeyEl.value = s.apiKey || '';
+        if (apiTypeEl) {
+            apiTypeEl.value = s.apiType;
+            updateProviderVisibility(s.apiType);
+        }
+        if (sizeEl) sizeEl.value = s.size;
+        if (qualityEl) qualityEl.value = s.quality;
+        if (aspectEl) aspectEl.value = s.aspectRatio;
+        if (imgSizeEl) imgSizeEl.value = s.imageSize;
+
+        // Refresh model list then select
+        if (modelEl) {
+            modelEl.innerHTML = `<option value="${s.model}" selected>${s.model}</option>`;
+        }
+        if (naisteraModelEl) naisteraModelEl.innerHTML = `<option value="${escapeHtml(s.naisteraModel || '')}" selected>${escapeHtml(s.naisteraModel || 'Выберите модель')}</option>`;
+        if (naisteraAspectEl) naisteraAspectEl.value = s.naisteraAspectRatio || '1:1';
+        if (naisteraPresetEl) naisteraPresetEl.value = NAISTERA_PRESETS.includes(String(s.naisteraPreset || '').toLowerCase()) ? String(s.naisteraPreset).toLowerCase() : '';
+        if (naisteraNegativeEl) naisteraNegativeEl.value = s.naisteraNegativePrompt || '';
+        if (naisteraDescriptionsEl) naisteraDescriptionsEl.value = s.naisteraCharacterDescriptionsMode || 'as-is';
+        if (naisteraPollingEl) naisteraPollingEl.checked = !!s.naisteraPolling;
+        if (naisteraCharAvatarEl) naisteraCharAvatarEl.checked = !!s.naisteraSendCharAvatar;
+        if (naisteraUserAvatarEl) naisteraUserAvatarEl.checked = !!s.naisteraSendUserAvatar;
+        for (const [id, field] of [
+            ['model', 'novelaiModel'], ['size', 'novelaiSize'], ['aspect_ratio', 'novelaiAspectRatio'],
+            ['width', 'novelaiWidth'], ['height', 'novelaiHeight'],
+            ['steps', 'novelaiSteps'], ['scale', 'novelaiScale'], ['cfg_rescale', 'novelaiCfgRescale'],
+            ['sampler', 'novelaiSampler'], ['scheduler', 'novelaiScheduler'],
+            ['negative_prompt', 'novelaiNegativePrompt'], ['seed', 'novelaiSeed'],
+        ]) {
+            const input = document.getElementById(`iig_novelai_${id}`);
+            if (input) input.value = s[field];
+        }
+        for (const [id, field] of [
+            ['sm', 'novelaiSm'], ['sm_dyn', 'novelaiSmDyn'],
+            ['decrisper', 'novelaiDecrisper'], ['variety_boost', 'novelaiVarietyBoost'],
+        ]) {
+            const input = document.getElementById(`iig_novelai_${id}`);
+            if (input) input.checked = !!s[field];
+        }
+        syncNovelAIControlsUI();
+        renderPresetSelect();
+    };
+    refreshApiPresetUIFromSettings = syncApiPresetUI;
+
     document.getElementById('iig_preset_select')?.addEventListener('change', (e) => {
         const presetId = e.target.value;
         if (!presetId) {
@@ -9712,69 +9982,7 @@ function bindSettingsEvents() {
             return;
         }
         if (loadPreset(presetId)) {
-            // Sync UI with loaded preset values
-            const s = getSettings();
-            const endpointEl = document.getElementById('iig_endpoint');
-            const apiKeyEl = document.getElementById('iig_api_key');
-            const apiTypeEl = document.getElementById('iig_api_type');
-            const modelEl = document.getElementById('iig_model');
-            const sizeEl = document.getElementById('iig_size');
-            const qualityEl = document.getElementById('iig_quality');
-            const aspectEl = document.getElementById('iig_aspect_ratio');
-            const imgSizeEl = document.getElementById('iig_image_size');
-            const naisteraSectionEl = document.getElementById('iig_naistera_section');
-            const standardModelRowEl = document.getElementById('iig_standard_model_row');
-            const naisteraModelEl = document.getElementById('iig_naistera_model');
-            const naisteraAspectEl = document.getElementById('iig_naistera_aspect_ratio');
-            const naisteraPresetEl = document.getElementById('iig_naistera_preset');
-            const naisteraNegativeEl = document.getElementById('iig_naistera_negative_prompt');
-            const naisteraDescriptionsEl = document.getElementById('iig_naistera_character_descriptions');
-            const naisteraPollingEl = document.getElementById('iig_naistera_polling');
-            const naisteraCharAvatarEl = document.getElementById('iig_naistera_send_char_avatar');
-            const naisteraUserAvatarEl = document.getElementById('iig_naistera_send_user_avatar');
-
-            if (endpointEl) endpointEl.value = s.endpoint || '';
-            if (apiKeyEl) apiKeyEl.value = s.apiKey || '';
-            if (apiTypeEl) {
-                apiTypeEl.value = s.apiType;
-                updateProviderVisibility(s.apiType);
-            }
-            if (sizeEl) sizeEl.value = s.size;
-            if (qualityEl) qualityEl.value = s.quality;
-            if (aspectEl) aspectEl.value = s.aspectRatio;
-            if (imgSizeEl) imgSizeEl.value = s.imageSize;
-
-            // Refresh model list then select
-            if (modelEl) {
-                modelEl.innerHTML = `<option value="${s.model}" selected>${s.model}</option>`;
-            }
-            if (naisteraModelEl) naisteraModelEl.innerHTML = `<option value="${escapeHtml(s.naisteraModel || '')}" selected>${escapeHtml(s.naisteraModel || 'Выберите модель')}</option>`;
-            if (naisteraAspectEl) naisteraAspectEl.value = s.naisteraAspectRatio || '1:1';
-            if (naisteraPresetEl) naisteraPresetEl.value = NAISTERA_PRESETS.includes(String(s.naisteraPreset || '').toLowerCase()) ? String(s.naisteraPreset).toLowerCase() : '';
-            if (naisteraNegativeEl) naisteraNegativeEl.value = s.naisteraNegativePrompt || '';
-            if (naisteraDescriptionsEl) naisteraDescriptionsEl.value = s.naisteraCharacterDescriptionsMode || 'as-is';
-            if (naisteraPollingEl) naisteraPollingEl.checked = !!s.naisteraPolling;
-            if (naisteraCharAvatarEl) naisteraCharAvatarEl.checked = !!s.naisteraSendCharAvatar;
-            if (naisteraUserAvatarEl) naisteraUserAvatarEl.checked = !!s.naisteraSendUserAvatar;
-            for (const [id, field] of [
-                ['model', 'novelaiModel'], ['size', 'novelaiSize'], ['aspect_ratio', 'novelaiAspectRatio'],
-                ['width', 'novelaiWidth'], ['height', 'novelaiHeight'],
-                ['steps', 'novelaiSteps'], ['scale', 'novelaiScale'], ['cfg_rescale', 'novelaiCfgRescale'],
-                ['sampler', 'novelaiSampler'], ['scheduler', 'novelaiScheduler'],
-                ['negative_prompt', 'novelaiNegativePrompt'], ['seed', 'novelaiSeed'],
-            ]) {
-                const input = document.getElementById(`iig_novelai_${id}`);
-                if (input) input.value = s[field];
-            }
-            for (const [id, field] of [
-                ['sm', 'novelaiSm'], ['sm_dyn', 'novelaiSmDyn'],
-                ['decrisper', 'novelaiDecrisper'], ['variety_boost', 'novelaiVarietyBoost'],
-            ]) {
-                const input = document.getElementById(`iig_novelai_${id}`);
-                if (input) input.checked = !!s[field];
-            }
-            syncNovelAIControlsUI();
-
+            syncApiPresetUI();
             toastr.success('Пресет загружен', 'Пресеты API');
         }
     });
@@ -9784,6 +9992,7 @@ function bindSettingsEvents() {
         if (!name?.trim()) return;
         saveCurrentAsPreset(name.trim());
         renderPresetSelect();
+        renderStyleGallery();
         toastr.success(`Пресет "${name}" сохранён`, 'Пресеты API');
     });
 
@@ -9806,6 +10015,7 @@ function bindSettingsEvents() {
         if (!confirm(`Удалить пресет "${preset.name}"?`)) return;
         deletePreset(presetId);
         renderPresetSelect();
+        renderStyleGallery();
         toastr.info(`Пресет "${preset.name}" удалён`, 'Пресеты API');
     });
 

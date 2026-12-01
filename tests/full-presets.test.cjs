@@ -28,38 +28,50 @@ test('preset stores API, style selection and toggles but not wardrobe or librari
     const ctx = setup();
     Object.assign(ctx.settings, {
         apiType: 'gemini', apiKey: 'k1', model: 'm1',
+        novelaiSize: 'large', novelaiAspectRatio: '9:16', novelaiCfgRescale: 0.25,
         activeStyleIds: ['s1'], activeNegativeId: 'n1', activePromptInstructionId: 'p1',
         sendCharAvatar: true, imageDisplayMode: 'extblocks',
         wardrobeItems: [{ id: 'w1' }], activeWardrobeChar: 'w1',
         styleGalleryItems: [{ id: 's1' }],
+        npcFolders: [{ id: 'f1', name: 'Main' }], npcFolderCollapsed: { f1: true }, npcUnfiledCollapsed: true,
     });
     const preset = ctx.saveCurrentAsFullPreset('  Gemini  ');
     assert.equal(preset.name, 'Gemini');
     assert.equal(ctx.settings.activeFullPresetId, preset.id);
     assert.equal(preset.values.apiKey, 'k1');
+    assert.equal(preset.values.novelaiSize, 'large');
+    assert.equal(preset.values.novelaiAspectRatio, '9:16');
+    assert.equal(preset.values.novelaiCfgRescale, 0.25);
     assert.deepEqual([...preset.values.activeStyleIds], ['s1']);
     assert.equal(preset.values.sendCharAvatar, true);
     assert.equal(preset.values.imageDisplayMode, 'extblocks');
-    for (const key of ['wardrobeItems', 'activeWardrobeChar', 'styleGalleryItems', 'characterProfiles', 'fullPresets', 'apiPresets', 'settingsUiState']) {
+    for (const key of ['wardrobeItems', 'activeWardrobeChar', 'styleGalleryItems', 'characterProfiles', 'npcFolders', 'npcFolderCollapsed', 'npcUnfiledCollapsed', 'fullPresets', 'apiPresets', 'settingsUiState']) {
         assert.ok(!Object.hasOwn(preset.values, key), `${key} must not be stored`);
     }
 });
 
-test('applying a preset restores values and leaves wardrobe untouched', () => {
+test('applying a preset restores values and leaves wardrobe and NPC folders untouched', () => {
     const ctx = setup();
-    Object.assign(ctx.settings, { apiType: 'gemini', model: 'a', activeStyleIds: ['s1'], maxRetries: 3 });
+    Object.assign(ctx.settings, { apiType: 'gemini', model: 'a', novelaiSize: 'small', novelaiAspectRatio: '1:1', novelaiCfgRescale: 0.4, activeStyleIds: ['s1'], maxRetries: 3 });
     const preset = ctx.saveCurrentAsFullPreset('A');
     Object.assign(ctx.settings, {
-        apiType: 'openai', model: 'b', activeStyleIds: ['s2'], maxRetries: 0,
+        apiType: 'openai', model: 'b', novelaiSize: 'normal', novelaiAspectRatio: '2:3', novelaiCfgRescale: 0, activeStyleIds: ['s2'], maxRetries: 0,
         wardrobeItems: [{ id: 'w9' }], activeWardrobeChar: 'w9',
+        npcFolders: [{ id: 'f2', name: 'KeepMe' }], npcFolderCollapsed: { f2: true }, npcUnfiledCollapsed: true,
     });
     ctx.applyFullPreset(preset.id);
     assert.equal(ctx.settings.apiType, 'gemini');
     assert.equal(ctx.settings.model, 'a');
+    assert.equal(ctx.settings.novelaiSize, 'small');
+    assert.equal(ctx.settings.novelaiAspectRatio, '1:1');
+    assert.equal(ctx.settings.novelaiCfgRescale, 0.4);
     assert.deepEqual([...ctx.settings.activeStyleIds], ['s1']);
     assert.equal(ctx.settings.maxRetries, 3);
     assert.equal(ctx.settings.activeWardrobeChar, 'w9');
     assert.equal(ctx.settings.wardrobeItems.length, 1);
+    assert.equal(ctx.settings.npcFolders[0].name, 'KeepMe');
+    assert.equal(ctx.settings.npcFolderCollapsed.f2, true);
+    assert.equal(ctx.settings.npcUnfiledCollapsed, true);
 });
 
 test('applied values are copies, so later edits do not mutate the preset', () => {

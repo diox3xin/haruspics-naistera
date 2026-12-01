@@ -47,6 +47,8 @@ test('usesRandomAspectRatio: on for Banana / GPT Image, off for NovelAI and refg
     assert.equal(ctx.f({ apiType: 'naistera', naisteraAspectRatio: '1:1', aspectRatio: 'random' }), false);
     assert.equal(ctx.f({ apiType: 'gemini', aspectRatio: '1:1' }), false);
     assert.equal(ctx.f({ apiType: 'novelai-direct', aspectRatio: 'random' }), false);
+    assert.equal(ctx.f({ apiType: 'novelai-direct', novelaiSize: 'normal', novelaiAspectRatio: 'random' }), true);
+    assert.equal(ctx.f({ apiType: 'novelai', novelaiSize: 'custom', novelaiAspectRatio: 'random' }), false);
 });
 
 test('Aspect Ratio and Размер lists offer «Случайный»; it never reaches the request as a value', () => {

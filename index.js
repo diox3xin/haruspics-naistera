@@ -70,10 +70,13 @@ const defaultSettings = Object.freeze({
     naisteraPollTimeoutMs: 600000,
     novelaiModel: 'nai-diffusion-5-full',
     novelaiApiKey: '',
+    novelaiSize: 'normal',
+    novelaiAspectRatio: '2:3',
     novelaiWidth: 832,
     novelaiHeight: 1216,
     novelaiSteps: 28,
     novelaiScale: 5,
+    novelaiCfgRescale: 0,
     novelaiSampler: 'k_dpmpp_2m',
     novelaiScheduler: 'karras',
     novelaiNegativePrompt: '',
@@ -203,16 +206,95 @@ const IMAGE_MODEL_KEYWORDS = [
 ];
 
 const NOVELAI_MODELS = [
-    ['nai-diffusion-5-full', 'NAI Diffusion V5 (Full)'],
-    ['nai-diffusion-5-curated', 'NAI Diffusion V5 (Curated)'],
-    ['nai-diffusion-4-5-full', 'NAI Diffusion Anime V4.5 (Full)'],
-    ['nai-diffusion-4-5-curated', 'NAI Diffusion Anime V4.5 (Curated)'],
-    ['nai-diffusion-4-full', 'NAI Diffusion Anime V4 (Full)'],
-    ['nai-diffusion-4-curated-preview', 'NAI Diffusion Anime V4 (Curated)'],
-    ['nai-diffusion-3', 'NAI Diffusion Anime V3'],
-    ['nai-diffusion-2', 'NAI Diffusion Anime V2'],
-    ['nai-diffusion-furry-3', 'NAI Diffusion Furry V3'],
+    ['nai-diffusion-5-full', 'NovelAI V5 Full'],
+    ['nai-diffusion-5-full-medium', 'NovelAI V5 Full Medium'],
+    ['nai-diffusion-5-curated', 'NovelAI V5 Curated'],
+    ['nai-diffusion-4-5-full', 'NovelAI V4.5 Full'],
+    ['nai-diffusion-4-5-curated', 'NovelAI V4.5 Curated'],
+    ['nai-diffusion-4-full', 'NovelAI V4 Full'],
+    ['nai-diffusion-4-curated-preview', 'NovelAI V4 Curated'],
+    ['nai-diffusion-3', 'NovelAI V3'],
+    ['nai-diffusion-2', 'NovelAI V2'],
+    ['nai-diffusion-furry-3', 'NovelAI Furry V3'],
 ];
+
+const NOVELAI_SAMPLERS = [
+    ['k_euler_ancestral', 'Euler Ancestral'],
+    ['k_euler', 'Euler'],
+    ['k_dpmpp_2m', 'DPM++ 2M'],
+    ['k_dpmpp_2m_sde', 'DPM++ 2M SDE'],
+    ['k_dpmpp_2s_ancestral', 'DPM++ 2S Ancestral'],
+    ['k_dpmpp_sde', 'DPM++ SDE'],
+    ['ddim', 'DDIM'],
+];
+
+const NOVELAI_SCHEDULERS = [
+    ['karras', 'Karras'],
+    ['native', 'Native'],
+    ['exponential', 'Exponential'],
+    ['polyexponential', 'Polyexponential'],
+];
+
+const NOVELAI_SIZE_TIERS = [
+    ['small', 'Small'],
+    ['normal', 'Normal'],
+    ['large', 'Large'],
+    ['wallpaper', 'Wallpaper'],
+    ['custom', 'Свой размер (px)'],
+];
+
+const NOVELAI_ASPECT_RATIOS = ['2:3', '3:2', '1:1', '3:4', '4:3', '9:16', '16:9'];
+
+const NOVELAI_RESOLUTION_PRESETS = Object.freeze({
+    small: Object.freeze({
+        '2:3': [512, 768],
+        '3:2': [768, 512],
+        '1:1': [640, 640],
+        '3:4': [576, 768],
+        '4:3': [768, 576],
+        '9:16': [512, 896],
+        '16:9': [896, 512],
+    }),
+    normal: Object.freeze({
+        '2:3': [832, 1216],
+        '3:2': [1216, 832],
+        '1:1': [1024, 1024],
+        '3:4': [896, 1152],
+        '4:3': [1152, 896],
+        '9:16': [768, 1344],
+        '16:9': [1344, 768],
+    }),
+    large: Object.freeze({
+        '2:3': [1024, 1536],
+        '3:2': [1536, 1024],
+        '1:1': [1472, 1472],
+        '3:4': [1152, 1536],
+        '4:3': [1536, 1152],
+        '9:16': [1024, 1792],
+        '16:9': [1792, 1024],
+    }),
+    wallpaper: Object.freeze({
+        '2:3': [1152, 1728],
+        '3:2': [1728, 1152],
+        '1:1': [1472, 1472],
+        '3:4': [1216, 1600],
+        '4:3': [1600, 1216],
+        '9:16': [1088, 1920],
+        '16:9': [1920, 1088],
+    }),
+});
+
+function findNovelAIPresetForDimensions(width, height) {
+    const w = Number(width);
+    const h = Number(height);
+    for (const tier of ['normal', 'small', 'large', 'wallpaper']) {
+        const map = NOVELAI_RESOLUTION_PRESETS[tier];
+        for (const [ratio, [pw, ph]] of Object.entries(map)) {
+            if (pw === w && ph === h) return { size: tier, aspectRatio: ratio };
+        }
+    }
+    return null;
+}
 
 const VIDEO_MODEL_KEYWORDS = [
     'sora', 'kling', 'jimeng', 'veo', 'pika', 'runway', 'luma',
@@ -322,11 +404,20 @@ function getSettings() {
     }
     const s = context.extensionSettings[MODULE_NAME];
     if (s.apiType === 'novelai-custom') s.apiType = 'novelai-direct';
+    if (!Object.hasOwn(s, 'novelaiSize') && (Object.hasOwn(s, 'novelaiWidth') || Object.hasOwn(s, 'novelaiHeight'))) {
+        const matched = findNovelAIPresetForDimensions(s.novelaiWidth, s.novelaiHeight);
+        s.novelaiSize = matched ? matched.size : 'custom';
+        s.novelaiAspectRatio = matched ? matched.aspectRatio : '2:3';
+    }
     for (const key of Object.keys(defaultSettings)) {
         if (!Object.hasOwn(s, key)) {
             s[key] = defaultSettings[key];
         }
     }
+    if (!NOVELAI_SIZE_TIERS.some(([id]) => id === s.novelaiSize)) s.novelaiSize = 'normal';
+    if (s.novelaiAspectRatio !== 'random' && !NOVELAI_ASPECT_RATIOS.includes(s.novelaiAspectRatio)) s.novelaiAspectRatio = '2:3';
+    const rescaleNum = Number(s.novelaiCfgRescale);
+    s.novelaiCfgRescale = Number.isFinite(rescaleNum) ? Math.min(1, Math.max(0, rescaleNum)) : 0;
     if (!s.characterReferenceLibrary || typeof s.characterReferenceLibrary !== 'object') {
         s.characterReferenceLibrary = { characters: {}, users: {} };
     }
@@ -2690,8 +2781,8 @@ const PRESET_FIELDS = [
     'naisteraPreset', 'naisteraCharacterDescriptionsMode',
     'naisteraSendCharAvatar', 'naisteraSendUserAvatar',
     'naisteraPolling', 'naisteraPollIntervalMs', 'naisteraPollTimeoutMs',
-    'novelaiModel', 'novelaiWidth', 'novelaiHeight', 'novelaiSteps',
-    'novelaiScale', 'novelaiSampler', 'novelaiScheduler', 'novelaiNegativePrompt',
+    'novelaiModel', 'novelaiSize', 'novelaiAspectRatio', 'novelaiWidth', 'novelaiHeight', 'novelaiSteps',
+    'novelaiScale', 'novelaiCfgRescale', 'novelaiSampler', 'novelaiScheduler', 'novelaiNegativePrompt',
     'novelaiSeed', 'novelaiSm', 'novelaiSmDyn', 'novelaiDecrisper', 'novelaiVarietyBoost'
 ];
 
@@ -2803,6 +2894,7 @@ const FULL_PRESET_EXCLUDED_KEYS = new Set([
     // Per-character data
     'characterProfiles', 'characterReferenceLibrary', '_characterProfilesMigrated',
     'characterLibrarySelectedKind', 'characterLibrarySelectedKey', 'npcReferences',
+    'npcFolders', 'npcFolderCollapsed', 'npcUnfiledCollapsed',
     // Shared libraries: a preset stores which items are selected, not the items
     'styleGalleryItems', 'negativeGalleryItems', 'promptInstructionItems',
     // Preset storage itself and pure UI state
@@ -4217,9 +4309,48 @@ async function extractNovelAIPng(archive) {
 
 const NOVELAI_MAX_CHARACTERS = 6;
 
+function isNovelAIMediumModel(model) {
+    return String(model || '') === 'nai-diffusion-5-full-medium';
+}
+
+function isNovelAIV4OrNewer(model) {
+    return /^nai-diffusion-(4|5)/.test(String(model || ''));
+}
+
 /** V4 / V4.5 / V5 models understand separate per-character prompts. */
 function novelAISupportsCharacterPrompts(model) {
-    return /^nai-diffusion-(4|5)/.test(String(model || ''));
+    return isNovelAIV4OrNewer(model);
+}
+
+function calculateNovelAISkipCfgAboveSigma(width, height, model) {
+    const REFERENCE_PIXEL_COUNT = 1011712;
+    const magic = /^nai-diffusion-(?:4-5|5)(?:-|$)/.test(String(model || '')) ? 58 : 19;
+    return Math.sqrt((width * height) / REFERENCE_PIXEL_COUNT) * magic;
+}
+
+function resolveNovelAIDimensions(settings, requestedRatio = '') {
+    const ratio = String(requestedRatio || '');
+    const sizeTier = settings?.novelaiSize;
+    const tierMap = sizeTier && sizeTier !== 'custom' && typeof NOVELAI_RESOLUTION_PRESETS !== 'undefined'
+        ? NOVELAI_RESOLUTION_PRESETS[sizeTier]
+        : null;
+    if (/^\d+:\d+$/.test(ratio)) {
+        if (tierMap && tierMap[ratio]) return [...tierMap[ratio]];
+        const [w, h] = ratio.split(':').map(Number);
+        const baseW = Number(settings?.novelaiWidth) || 832;
+        const baseH = Number(settings?.novelaiHeight) || 1216;
+        if (w > 0 && h > 0 && w / h >= 0.4 && w / h <= 2.5) {
+            const area = baseW * baseH;
+            return [
+                Math.round(Math.sqrt(area * w / h) / 64) * 64,
+                Math.round(Math.sqrt(area * h / w) / 64) * 64,
+            ];
+        }
+    }
+    if (tierMap && tierMap[settings?.novelaiAspectRatio]) {
+        return [...tierMap[settings.novelaiAspectRatio]];
+    }
+    return [Number(settings?.novelaiWidth) || 832, Number(settings?.novelaiHeight) || 1216];
 }
 
 /** Clothing words: when a character's own "|" part already dresses them, the wardrobe text is not added again. */
@@ -4367,16 +4498,15 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
     }
 
     const ratio = String(options.aspectRatio || '');
-    let width = Number(settings.novelaiWidth);
-    let height = Number(settings.novelaiHeight);
-    if (/^\d+:\d+$/.test(ratio)) {
-        const [w, h] = ratio.split(':').map(Number);
-        if (w > 0 && h > 0 && w / h >= 0.4 && w / h <= 2.5) {
-            const area = width * height;
-            width = Math.round(Math.sqrt(area * w / h) / 64) * 64;
-            height = Math.round(Math.sqrt(area * h / w) / 64) * 64;
-        }
-    }
+    const [width, height] = resolveNovelAIDimensions(settings, ratio);
+    const isMedium = isNovelAIMediumModel(settings.novelaiModel);
+    const v4Plus = isNovelAIV4OrNewer(settings.novelaiModel);
+    const effectiveSteps = isMedium ? 14 : Number(settings.novelaiSteps);
+    const effectiveSampler = isMedium ? 'k_euler_ancestral' : settings.novelaiSampler;
+    const rawRescale = Number(settings.novelaiCfgRescale);
+    const effectiveCfgRescale = isMedium ? 0 : (Number.isFinite(rawRescale) ? Math.min(1, Math.max(0, rawRescale)) : 0);
+    const effectiveSm = v4Plus ? false : !!settings.novelaiSm;
+    const effectiveSmDyn = v4Plus ? false : !!settings.novelaiSmDyn;
     const negativeSource = (options.negativePrompt == null
         ? String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim()
         : String(options.negativePrompt || '').trim()) || String(settings.novelaiNegativePrompt || '').trim();
@@ -4387,13 +4517,14 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
         negative_prompt: lettering.texts.length ? negativeWithoutTextBan(negativeSource) : negativeSource,
         width,
         height,
-        steps: Number(settings.novelaiSteps),
+        steps: effectiveSteps,
         scale: Number(settings.novelaiScale),
-        sampler: settings.novelaiSampler,
+        cfg_rescale: effectiveCfgRescale,
+        sampler: effectiveSampler,
         scheduler: settings.novelaiScheduler,
         seed: Number(settings.novelaiSeed),
-        sm: settings.novelaiSm,
-        sm_dyn: settings.novelaiSmDyn,
+        sm: effectiveSm,
+        sm_dyn: effectiveSmDyn,
         decrisper: settings.novelaiDecrisper,
         variety_boost: settings.novelaiVarietyBoost,
     };
@@ -4412,14 +4543,15 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
         parameters: {
             params_version: body.model.startsWith('nai-diffusion-5-') ? 4 : 3,
             prefer_brownian: true, negative_prompt: negative,
-            width, height, steps: body.steps, scale: body.scale,
+            width, height, steps: body.steps, scale: body.scale, cfg_rescale: body.cfg_rescale,
             seed: body.seed >= 0 ? body.seed : Math.floor(Math.random() * 9999999999),
             sampler: body.sampler, noise_schedule: body.scheduler, n_samples: 1,
             ucPreset: 0, qualityToggle: false, add_original_image: false,
             controlnet_strength: 1, deliberate_euler_ancestral_bug: false,
             dynamic_thresholding: body.decrisper, legacy: false, legacy_v3_extend: false,
             sm: body.sm, sm_dyn: body.sm_dyn, uncond_scale: 1,
-            skip_cfg_above_sigma: null, use_coords: useCoords,
+            skip_cfg_above_sigma: body.variety_boost ? calculateNovelAISkipCfgAboveSigma(width, height, body.model) : null,
+            use_coords: useCoords,
             characterPrompts: characterCaptions.map((text, index) => ({ prompt: text, uc: '', center: centerOf(index), enabled: true })),
             reference_image_multiple: [], reference_information_extracted_multiple: [], reference_strength_multiple: [],
             v4_negative_prompt: { caption: { base_caption: negative, char_captions: characterCaptions.map((text, index) => ({ char_caption: '', centers: [centerOf(index)] })) }, legacy_uc: false },
@@ -5105,23 +5237,36 @@ function validateSettings() {
     if (!selectedModel || (['novelai', 'novelai-direct'].includes(settings.apiType) && !NOVELAI_MODELS.some(([id]) => id === selectedModel))) {
         errors.push('Модель не выбрана');
     }
-    if (['novelai', 'novelai-direct'].includes(settings.apiType) && (
-        !Number.isInteger(Number(settings.novelaiWidth)) || Number(settings.novelaiWidth) < 64 || Number(settings.novelaiWidth) > 2048 ||
-        !Number.isInteger(Number(settings.novelaiHeight)) || Number(settings.novelaiHeight) < 64 || Number(settings.novelaiHeight) > 2048 ||
-        !Number.isInteger(Number(settings.novelaiSteps)) || Number(settings.novelaiSteps) < 1 || Number(settings.novelaiSteps) > 50 ||
-        !Number.isFinite(Number(settings.novelaiScale)) || Number(settings.novelaiScale) < 0 || Number(settings.novelaiScale) > 30
-    )) errors.push('Некорректные размеры или параметры NovelAI');
+    if (['novelai', 'novelai-direct'].includes(settings.apiType)) {
+        const customSize = settings.novelaiSize === 'custom';
+        const validSizeTier = NOVELAI_SIZE_TIERS.some(([id]) => id === settings.novelaiSize);
+        const validRatio = settings.novelaiAspectRatio === RANDOM_ASPECT_RATIO || NOVELAI_ASPECT_RATIOS.includes(settings.novelaiAspectRatio);
+        const validDimensions = customSize
+            ? (Number.isInteger(Number(settings.novelaiWidth)) && Number(settings.novelaiWidth) >= 64 && Number(settings.novelaiWidth) <= 2048 &&
+               Number.isInteger(Number(settings.novelaiHeight)) && Number(settings.novelaiHeight) >= 64 && Number(settings.novelaiHeight) <= 2048)
+            : (validSizeTier && validRatio);
+        const isMedium = isNovelAIMediumModel(selectedModel);
+        const validSteps = isMedium || (Number.isInteger(Number(settings.novelaiSteps)) && Number(settings.novelaiSteps) >= 1 && Number(settings.novelaiSteps) <= 50);
+        const validScale = Number.isFinite(Number(settings.novelaiScale)) && Number(settings.novelaiScale) >= 0 && Number(settings.novelaiScale) <= 30;
+        const validRescale = Number.isFinite(Number(settings.novelaiCfgRescale)) && Number(settings.novelaiCfgRescale) >= 0 && Number(settings.novelaiCfgRescale) <= 1;
+        if (!validDimensions || !validSteps || !validScale || !validRescale) {
+            errors.push('Некорректные размеры или параметры NovelAI');
+        }
+    }
     if (errors.length > 0) throw new Error(`Ошибка настроек: ${errors.join(', ')}`);
 }
 
 /**
  * «Случайный формат»: a new aspect ratio for every picture (image size stays from settings). It wins over the ratio
  * in the image tag — the chat model writes one in every tag, usually the same, so «only when the tag has none»
- * never fired. Works for Nano Banana, GPT Image (mapped to its 3 sizes), Naistera and the routers; NovelAI keeps
- * its own width / height. Reference generation passes keepAspectRatio.
+ * never fired. Works for Nano Banana, GPT Image (mapped to its 3 sizes), Naistera, routers and NovelAI (when not custom).
+ * Reference generation passes keepAspectRatio.
  */
 function usesRandomAspectRatio(settings, options = {}) {
-    if (options.keepAspectRatio || NOVELAI_API_TYPES.includes(settings.apiType)) return false;
+    if (options.keepAspectRatio) return false;
+    if (NOVELAI_API_TYPES.includes(settings.apiType)) {
+        return settings.novelaiSize !== 'custom' && settings.novelaiAspectRatio === RANDOM_ASPECT_RATIO;
+    }
     if (settings.geminiRandomFormat) return true;
     // «Случайный» chosen in the Aspect Ratio / Размер list of the selected API.
     if (settings.apiType === 'naistera') return settings.naisteraAspectRatio === RANDOM_ASPECT_RATIO;
@@ -5197,7 +5342,7 @@ async function generateImageWithRetry(prompt, style, onStatusUpdate, options = {
     const settings = getSettings();
     if (usesRandomAspectRatio(settings, options)) {
         // Chosen once per picture: retries keep the same format.
-        options = { ...options, aspectRatio: pickRandomAspectRatio(settings.apiType === 'naistera' ? NAISTERA_ASPECT_RATIOS : null) };
+        options = { ...options, aspectRatio: pickRandomAspectRatio(settings.apiType === 'naistera' ? NAISTERA_ASPECT_RATIOS : settings.apiType === 'novelai' || settings.apiType === 'novelai-direct' ? NOVELAI_ASPECT_RATIOS : null) };
         iigLog('INFO', `Random format: ${options.aspectRatio}`);
     }
 
@@ -8481,44 +8626,71 @@ function createSettingsUI(replaceTarget = null) {
                                         ${NOVELAI_MODELS.map(([id, name]) => `<option value="${id}" ${settings.novelaiModel === id ? 'selected' : ''}>${name}</option>`).join('')}
                                     </select>
                                 </div>
+                                <div id="iig_novelai_medium_hint" class="iig-novelai-note ${isNovelAIMediumModel(settings.novelaiModel) ? '' : 'hidden'}">
+                                    Для <b>V5 Full Medium</b> фиксированы Steps = 14, Sampler = Euler Ancestral, CFG Rescale = 0 и встроенный Heavy UC. Чтобы убрать лишнее, пишите <code>-вес::тег::</code> в промпте.
+                                </div>
                                 <div class="flex-row">
                                     <label>Access Token</label>
                                     <div class="menu_button" id="iig_novelai_check">Проверить подключение</div>
                                 </div>
                                 <div class="flex-row">
+                                    <label>Size</label>
+                                    <select id="iig_novelai_size" class="flex1">
+                                        ${NOVELAI_SIZE_TIERS.map(([id, label]) => `<option value="${id}" ${settings.novelaiSize === id ? 'selected' : ''}>${label}</option>`).join('')}
+                                    </select>
+                                </div>
+                                <div class="flex-row ${settings.novelaiSize === 'custom' ? 'hidden' : ''}" id="iig_novelai_aspect_ratio_row">
+                                    <label>Aspect ratio</label>
+                                    <select id="iig_novelai_aspect_ratio" class="flex1">
+                                        <option value="random" ${settings.novelaiAspectRatio === 'random' ? 'selected' : ''}>🎲 Случайный</option>
+                                        ${NOVELAI_ASPECT_RATIOS.map(r => `<option value="${r}" ${settings.novelaiAspectRatio === r ? 'selected' : ''}>${r}</option>`).join('')}
+                                    </select>
+                                    <span id="iig_novelai_dims_preview" class="iig-novelai-dims-preview"></span>
+                                </div>
+                                <div class="flex-row ${settings.novelaiSize !== 'custom' ? 'hidden' : ''}" id="iig_novelai_custom_size_row">
                                     <label>Ширина × высота</label>
                                     <input type="number" id="iig_novelai_width" class="text_pole" value="${escapeHtml(settings.novelaiWidth)}" min="64" max="2048" step="64" style="width:90px;">
                                     <input type="number" id="iig_novelai_height" class="text_pole" value="${escapeHtml(settings.novelaiHeight)}" min="64" max="2048" step="64" style="width:90px;">
                                 </div>
                                 <div class="flex-row">
-                                    <label>Steps / Guidance</label>
-                                    <input type="number" id="iig_novelai_steps" class="text_pole" value="${escapeHtml(settings.novelaiSteps)}" min="1" max="50" step="1" style="width:90px;">
-                                    <input type="number" id="iig_novelai_scale" class="text_pole" value="${escapeHtml(settings.novelaiScale)}" min="0" max="30" step="0.1" style="width:90px;">
+                                    <label>Steps</label>
+                                    <input type="number" id="iig_novelai_steps" class="text_pole flex1" value="${escapeHtml(settings.novelaiSteps)}" min="1" max="50" step="1">
+                                </div>
+                                <div class="flex-row">
+                                    <label>CFG scale</label>
+                                    <input type="number" id="iig_novelai_scale" class="text_pole flex1" value="${escapeHtml(settings.novelaiScale)}" min="0" max="30" step="0.1">
+                                </div>
+                                <div class="flex-row">
+                                    <label>CFG Rescale</label>
+                                    <input type="number" id="iig_novelai_cfg_rescale" class="text_pole flex1" value="${escapeHtml(settings.novelaiCfgRescale)}" min="0" max="1" step="0.05">
+                                </div>
+                                <div class="flex-row">
+                                    <label>Seed (-1 = случайный)</label>
+                                    <input type="number" id="iig_novelai_seed" class="text_pole flex1" value="${escapeHtml(settings.novelaiSeed)}" min="-1" step="1">
                                 </div>
                                 <div class="flex-row">
                                     <label>Sampler</label>
                                     <select id="iig_novelai_sampler" class="flex1">
-                                        ${['k_dpmpp_2m', 'k_dpmpp_2s_ancestral', 'k_dpmpp_sde', 'k_euler', 'k_euler_ancestral', 'ddim'].map(value => `<option value="${value}" ${settings.novelaiSampler === value ? 'selected' : ''}>${value}</option>`).join('')}
+                                        ${NOVELAI_SAMPLERS.map(([value, label]) => `<option value="${value}" ${settings.novelaiSampler === value ? 'selected' : ''}>${label}</option>`).join('')}
                                     </select>
                                 </div>
                                 <div class="flex-row">
                                     <label>Scheduler</label>
                                     <select id="iig_novelai_scheduler" class="flex1">
-                                        ${['karras', 'native', 'exponential', 'polyexponential'].map(value => `<option value="${value}" ${settings.novelaiScheduler === value ? 'selected' : ''}>${value}</option>`).join('')}
+                                        ${NOVELAI_SCHEDULERS.map(([value, label]) => `<option value="${value}" ${settings.novelaiScheduler === value ? 'selected' : ''}>${label}</option>`).join('')}
                                     </select>
                                 </div>
                                 <div class="flex-row">
                                     <label>Negative prompt</label>
                                     <input type="text" id="iig_novelai_negative_prompt" class="text_pole flex1" value="${escapeHtml(settings.novelaiNegativePrompt)}">
                                 </div>
-                                <div class="flex-row">
-                                    <label>Seed (-1 случайный)</label>
-                                    <input type="number" id="iig_novelai_seed" class="text_pole" value="${escapeHtml(settings.novelaiSeed)}" min="-1" step="1">
+                                <div class="iig-novelai-checkboxes">
+                                    ${[['variety_boost', 'Variety Boost'], ['decrisper', 'Decrisper'], ['sm', 'SMEA'], ['sm_dyn', 'SMEA Dyn']].map(([id, label]) => {
+                                        const key = { sm: 'novelaiSm', sm_dyn: 'novelaiSmDyn', decrisper: 'novelaiDecrisper', variety_boost: 'novelaiVarietyBoost' }[id];
+                                        const isSmea = id === 'sm' || id === 'sm_dyn';
+                                        return `<label class="checkbox_label" ${isSmea ? `id="iig_novelai_${id}_wrap"` : ''}><input type="checkbox" id="iig_novelai_${id}" ${settings[key] ? 'checked' : ''}><span>${label}${isSmea ? ' <small class="iig-novelai-v3-tag">(только V3)</small>' : ''}</span></label>`;
+                                    }).join('')}
                                 </div>
-                                ${[['sm', 'SMEA'], ['sm_dyn', 'SMEA Dyn'], ['decrisper', 'Decrisper'], ['variety_boost', 'Variety Boost']].map(([id, label]) => {
-                                    const key = { sm: 'novelaiSm', sm_dyn: 'novelaiSmDyn', decrisper: 'novelaiDecrisper', variety_boost: 'novelaiVarietyBoost' }[id];
-                                    return `<label class="checkbox_label"><input type="checkbox" id="iig_novelai_${id}" ${settings[key] ? 'checked' : ''}><span>${label}</span></label>`;
-                                }).join('')}
                             </div>
 
                             <div id="iig_naistera_section" class="${settings.apiType !== 'naistera' ? 'hidden' : ''}">
@@ -9007,6 +9179,53 @@ let avatarDropdownOutsideClickBound = false;
 function bindSettingsEvents() {
     const settings = getSettings();
 
+    const syncNovelAIControlsUI = () => {
+        const s = getSettings();
+        const isCustom = s.novelaiSize === 'custom';
+        const isMedium = isNovelAIMediumModel(s.novelaiModel);
+        const isV4Plus = isNovelAIV4OrNewer(s.novelaiModel);
+
+        document.getElementById('iig_novelai_aspect_ratio_row')?.classList.toggle('hidden', isCustom);
+        document.getElementById('iig_novelai_custom_size_row')?.classList.toggle('hidden', !isCustom);
+        document.getElementById('iig_novelai_medium_hint')?.classList.toggle('hidden', !isMedium);
+
+        const previewEl = document.getElementById('iig_novelai_dims_preview');
+        if (previewEl) {
+            if (s.novelaiAspectRatio === RANDOM_ASPECT_RATIO) {
+                previewEl.textContent = 'случайный';
+            } else {
+                const [w, h] = resolveNovelAIDimensions(s);
+                previewEl.textContent = `${w} × ${h}`;
+            }
+        }
+
+        const stepsEl = document.getElementById('iig_novelai_steps');
+        if (stepsEl) {
+            stepsEl.disabled = isMedium;
+            stepsEl.value = isMedium ? 14 : s.novelaiSteps;
+        }
+        const samplerEl = document.getElementById('iig_novelai_sampler');
+        if (samplerEl) {
+            samplerEl.disabled = isMedium;
+            samplerEl.value = isMedium ? 'k_euler_ancestral' : s.novelaiSampler;
+        }
+        const rescaleEl = document.getElementById('iig_novelai_cfg_rescale');
+        if (rescaleEl) {
+            rescaleEl.disabled = isMedium;
+            rescaleEl.value = isMedium ? 0 : s.novelaiCfgRescale;
+        }
+
+        for (const [id, field] of [['sm', 'novelaiSm'], ['sm_dyn', 'novelaiSmDyn']]) {
+            const cb = document.getElementById(`iig_novelai_${id}`);
+            const wrap = document.getElementById(`iig_novelai_${id}_wrap`);
+            if (cb) {
+                cb.disabled = isV4Plus;
+                cb.checked = isV4Plus ? false : !!s[field];
+            }
+            if (wrap) wrap.classList.toggle('iig-novelai-check-disabled', isV4Plus);
+        }
+    };
+
     const updateProviderVisibility = (type) => {
         document.getElementById('iig_endpoint_row')?.classList.toggle('hidden', ['novelai', 'novelai-direct'].includes(type));
         document.getElementById('iig_api_key_row')?.classList.toggle('hidden', ['novelai', 'novelai-direct'].includes(type));
@@ -9018,6 +9237,7 @@ function bindSettingsEvents() {
         document.getElementById('iig_naistera_section')?.classList.toggle('hidden', type !== 'naistera');
         document.getElementById('iig_novelai_section')?.classList.toggle('hidden', !['novelai', 'novelai-direct'].includes(type));
         document.getElementById('iig_novelai_token_row')?.classList.toggle('hidden', type !== 'novelai-direct');
+        if (['novelai', 'novelai-direct'].includes(type)) syncNovelAIControlsUI();
     };
 
     document.getElementById('iig_enabled')?.addEventListener('change', (e) => { settings.enabled = e.target.checked; saveSettings(); updateImageModeInjection(); });
@@ -9167,7 +9387,37 @@ function bindSettingsEvents() {
     document.getElementById('iig_naistera_poll_interval')?.addEventListener('change', (e) => { settings.naisteraPollIntervalMs = Math.max(1000, parseInt(e.target.value, 10) || 3000); saveSettings(); });
     document.getElementById('iig_naistera_poll_timeout')?.addEventListener('change', (e) => { settings.naisteraPollTimeoutMs = Math.max(30000, parseInt(e.target.value, 10) || 600000); saveSettings(); });
 
-    document.getElementById('iig_novelai_model')?.addEventListener('change', (e) => { settings.novelaiModel = e.target.value; saveSettings(); });
+    const syncNovelAIPresetDimensions = () => {
+        if (settings.novelaiSize !== 'custom' && settings.novelaiAspectRatio !== RANDOM_ASPECT_RATIO) {
+            const dims = NOVELAI_RESOLUTION_PRESETS[settings.novelaiSize]?.[settings.novelaiAspectRatio];
+            if (dims) {
+                settings.novelaiWidth = dims[0];
+                settings.novelaiHeight = dims[1];
+                const wEl = document.getElementById('iig_novelai_width');
+                const hEl = document.getElementById('iig_novelai_height');
+                if (wEl) wEl.value = settings.novelaiWidth;
+                if (hEl) hEl.value = settings.novelaiHeight;
+            }
+        }
+    };
+
+    document.getElementById('iig_novelai_model')?.addEventListener('change', (e) => {
+        settings.novelaiModel = e.target.value;
+        saveSettings();
+        syncNovelAIControlsUI();
+    });
+    document.getElementById('iig_novelai_size')?.addEventListener('change', (e) => {
+        settings.novelaiSize = e.target.value;
+        syncNovelAIPresetDimensions();
+        saveSettings();
+        syncNovelAIControlsUI();
+    });
+    document.getElementById('iig_novelai_aspect_ratio')?.addEventListener('change', (e) => {
+        settings.novelaiAspectRatio = e.target.value;
+        syncNovelAIPresetDimensions();
+        saveSettings();
+        syncNovelAIControlsUI();
+    });
     document.getElementById('iig_novelai_token')?.addEventListener('change', (e) => { settings.novelaiApiKey = normalizeApiKey(e.target.value); e.target.value = settings.novelaiApiKey; saveSettings(); });
     document.getElementById('iig_novelai_token_toggle')?.addEventListener('click', () => {
         const input = document.getElementById('iig_novelai_token');
@@ -9175,7 +9425,7 @@ function bindSettingsEvents() {
     });
     for (const [id, field] of [
         ['width', 'novelaiWidth'], ['height', 'novelaiHeight'], ['steps', 'novelaiSteps'],
-        ['scale', 'novelaiScale'], ['seed', 'novelaiSeed'],
+        ['scale', 'novelaiScale'], ['cfg_rescale', 'novelaiCfgRescale'], ['seed', 'novelaiSeed'],
     ]) {
         document.getElementById(`iig_novelai_${id}`)?.addEventListener('change', (e) => {
             const input = e.target;
@@ -9187,6 +9437,7 @@ function bindSettingsEvents() {
             }
             settings[field] = value;
             saveSettings();
+            if (id === 'width' || id === 'height') syncNovelAIControlsUI();
         });
     }
     for (const [id, field] of [
@@ -9206,6 +9457,7 @@ function bindSettingsEvents() {
             saveSettings();
         });
     }
+    syncNovelAIControlsUI();
     document.getElementById('iig_novelai_check')?.addEventListener('click', async (e) => {
         const button = e.currentTarget;
         button.classList.add('loading');
@@ -9505,9 +9757,11 @@ function bindSettingsEvents() {
             if (naisteraCharAvatarEl) naisteraCharAvatarEl.checked = !!s.naisteraSendCharAvatar;
             if (naisteraUserAvatarEl) naisteraUserAvatarEl.checked = !!s.naisteraSendUserAvatar;
             for (const [id, field] of [
-                ['model', 'novelaiModel'], ['width', 'novelaiWidth'], ['height', 'novelaiHeight'],
-                ['steps', 'novelaiSteps'], ['scale', 'novelaiScale'], ['sampler', 'novelaiSampler'],
-                ['scheduler', 'novelaiScheduler'], ['negative_prompt', 'novelaiNegativePrompt'], ['seed', 'novelaiSeed'],
+                ['model', 'novelaiModel'], ['size', 'novelaiSize'], ['aspect_ratio', 'novelaiAspectRatio'],
+                ['width', 'novelaiWidth'], ['height', 'novelaiHeight'],
+                ['steps', 'novelaiSteps'], ['scale', 'novelaiScale'], ['cfg_rescale', 'novelaiCfgRescale'],
+                ['sampler', 'novelaiSampler'], ['scheduler', 'novelaiScheduler'],
+                ['negative_prompt', 'novelaiNegativePrompt'], ['seed', 'novelaiSeed'],
             ]) {
                 const input = document.getElementById(`iig_novelai_${id}`);
                 if (input) input.value = s[field];
@@ -9519,6 +9773,7 @@ function bindSettingsEvents() {
                 const input = document.getElementById(`iig_novelai_${id}`);
                 if (input) input.checked = !!s[field];
             }
+            syncNovelAIControlsUI();
 
             toastr.success('Пресет загружен', 'Пресеты API');
         }

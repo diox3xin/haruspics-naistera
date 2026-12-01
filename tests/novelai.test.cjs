@@ -29,9 +29,10 @@ function setup(response, settings = {}) {
         namesAppearInPrompt: (names, text) => names.some(name => String(text).toLowerCase().includes(String(name).toLowerCase())),
         nameLeadsTagIndex: (names, text) => String(text).split(',').findIndex(tag => names.some(name => tag.trim().toLowerCase().startsWith(String(name).toLowerCase()))),
     });
+    vm.runInContext(source.slice(source.indexOf('const NOVELAI_MODELS = ['), source.indexOf('const VIDEO_MODEL_KEYWORDS')), context);
     vm.runInContext(source.slice(source.indexOf('function otherDescFormat('), source.indexOf('/** Format for describing the bot')), context);
     vm.runInContext(source.slice(start, end), context);
-    return { generate: context.generateImageNovelAI, requests };
+    return { generate: context.generateImageNovelAI, requests, samplers: vm.runInContext('NOVELAI_SAMPLERS', context) };
 }
 
 test('sends text only via SillyTavern and converts its base64 PNG response', async () => {
@@ -289,4 +290,83 @@ test('a part that only looks at someone does not get their appearance', async ()
     const body = JSON.parse(requests[0].init.body);
     const chars = body.parameters.v4_prompt.caption.char_captions.map(c => c.char_caption);
     assert.deepEqual(chars, ['girl, top left focus frame, Marta, red hair, looking at Eveline', 'girl, main frame, Eveline, frightened, pink hair']);
+});
+
+test('NovelAI V5 Full Medium locks steps=14, sampler=k_euler_ancestral, cfg_rescale=0, params_version=4', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pZHjTQAAAAASUVORK5CYII=', 'base64');
+    const { generate, requests } = setup({ ok: true, arrayBuffer: async () => zipPng(png) }, {
+        apiType: 'novelai-direct',
+        novelaiApiKey: 'tok',
+        novelaiModel: 'nai-diffusion-5-full-medium',
+        novelaiSteps: 28,
+        novelaiSampler: 'k_dpmpp_2m_sde',
+        novelaiCfgRescale: 0.45,
+    });
+    await generate('cat', '', {});
+    const body = JSON.parse(requests[0].init.body);
+    assert.equal(body.model, 'nai-diffusion-5-full-medium');
+    assert.equal(body.parameters.params_version, 4);
+    assert.equal(body.parameters.steps, 14);
+    assert.equal(body.parameters.sampler, 'k_euler_ancestral');
+    assert.equal(body.parameters.cfg_rescale, 0);
+});
+
+test('DPM++ 2M SDE and cfg_rescale are supported and sent for non-medium models', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pZHjTQAAAAASUVORK5CYII=', 'base64');
+    const { generate, requests, samplers } = setup({ ok: true, arrayBuffer: async () => zipPng(png) }, {
+        apiType: 'novelai-direct',
+        novelaiApiKey: 'tok',
+        novelaiModel: 'nai-diffusion-5-full',
+        novelaiSampler: 'k_dpmpp_2m_sde',
+        novelaiCfgRescale: 0.35,
+    });
+    assert.ok(samplers.some(([id]) => id === 'k_dpmpp_2m_sde'));
+    await generate('cat', '', {});
+    const body = JSON.parse(requests[0].init.body);
+    assert.equal(body.parameters.sampler, 'k_dpmpp_2m_sde');
+    assert.equal(body.parameters.cfg_rescale, 0.35);
+});
+
+test('Size tier + Aspect ratio resolve exact NovelAI preset resolutions and custom overrides', async () => {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pZHjTQAAAAASUVORK5CYII=';
+    const cases = [
+        [{ novelaiSize: 'normal', novelaiAspectRatio: '2:3' }, 832, 1216],
+        [{ novelaiSize: 'normal', novelaiAspectRatio: '1:1' }, 1024, 1024],
+        [{ novelaiSize: 'normal', novelaiAspectRatio: '9:16' }, 768, 1344],
+        [{ novelaiSize: 'wallpaper', novelaiAspectRatio: '16:9' }, 1920, 1088],
+        [{ novelaiSize: 'small', novelaiAspectRatio: '3:4' }, 576, 768],
+        [{ novelaiSize: 'custom', novelaiWidth: 704, novelaiHeight: 1152, novelaiAspectRatio: '1:1' }, 704, 1152],
+    ];
+    for (const [cfg, w, h] of cases) {
+        const { generate, requests } = setup({ ok: true, text: async () => png }, cfg);
+        await generate('cat', '', {});
+        const body = JSON.parse(requests[0].init.body);
+        assert.equal(body.width, w);
+        assert.equal(body.height, h);
+    }
+});
+
+test('Variety Boost in direct mode sets skip_cfg_above_sigma (58 for V4.5/V5, 19 for V3/V4) and disables SMEA on V4+', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pZHjTQAAAAASUVORK5CYII=', 'base64');
+    const v5 = setup({ ok: true, arrayBuffer: async () => zipPng(png) }, {
+        apiType: 'novelai-direct', novelaiApiKey: 'tok', novelaiModel: 'nai-diffusion-5-full',
+        novelaiSize: 'normal', novelaiAspectRatio: '2:3',
+        novelaiVarietyBoost: true, novelaiSm: true, novelaiSmDyn: true,
+    });
+    await v5.generate('cat', '', {});
+    const v5Body = JSON.parse(v5.requests[0].init.body);
+    assert.equal(Math.round(v5Body.parameters.skip_cfg_above_sigma), 58);
+    assert.equal(v5Body.parameters.sm, false);
+    assert.equal(v5Body.parameters.sm_dyn, false);
+
+    const v3 = setup({ ok: true, arrayBuffer: async () => zipPng(png) }, {
+        apiType: 'novelai-direct', novelaiApiKey: 'tok', novelaiModel: 'nai-diffusion-3',
+        novelaiSize: 'normal', novelaiAspectRatio: '2:3',
+        novelaiVarietyBoost: true, novelaiSm: true, novelaiSmDyn: true,
+    });
+    await v3.generate('cat', '', {});
+    const v3Body = JSON.parse(v3.requests[0].init.body);
+    assert.equal(Math.round(v3Body.parameters.skip_cfg_above_sigma), 19);
+    assert.equal(v3Body.parameters.sm, true);
+    assert.equal(v3Body.parameters.sm_dyn, true);
 });

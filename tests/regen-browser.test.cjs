@@ -35,7 +35,8 @@ test('real browser: sanitized/rerendered images, cloned buttons and single regen
         const context = { chat: [], saveChat: async () => { saves++; } };
         const SillyTavern = { getContext: () => context };
         ${section('function escapeHtml(', '// SETTINGS')}
-        ${section('const ERROR_IMAGE_PATH', '// DOM HELPERS')}
+        ${section('function decodeNumericEntities(', '\nfunction transliterateRu(')}
+        ${section('const ERROR_IMAGE_PATH', '// DOM HELPERS').replace(/import\.meta\.url/g, "'http://localhost:1/index.js'")}
         ${section('function createLoadingPlaceholder(', '// MESSAGE PROCESSING')}
         ${section('async function regenerateSingleImage(', '// MESSAGE REGENERATION (ALL IMAGES)')}
         const check = (condition, message) => { if (!condition) throw new Error(message); };

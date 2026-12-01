@@ -147,6 +147,16 @@ const defaultSettings = Object.freeze({
     activeHairstyleChar: null,
     activeHairstyleUser: null,
     hairstyleSendMode: 'both', // 'both', 'text', 'none'
+    // ===== NEW: Makeup & Accessories =====
+    makeupItems: [],
+    activeMakeupChar: null,
+    activeMakeupUser: null,
+    makeupSendMode: 'both', // 'both', 'text', 'none'
+    accessoryItems: [],
+    activeAccessoriesChar: [],
+    activeAccessoriesUser: [],
+    accessorySendMode: 'both', // 'both', 'text', 'none'
+    starterCosmeticsSeeded: false,
     // ===== NEW: Presets =====
     apiPresets: [],
     activePresetId: null,
@@ -166,8 +176,10 @@ const defaultSettings = Object.freeze({
     promptGenEndpoint: '',
     promptGenApiKey: '',
     promptGenModel: '',
-    promptGenMaxTokens: 1500,
+    promptGenMaxTokens: 4000,
     promptGenTemperature: 0.7,
+    promptGenAutoTemperature: true,
+    promptGenModelTemperatures: {},
     // Stream the image prompt token by token into the message panel
     promptGenStream: false,
     // Prompt panel collapsed by default (extblocks mode only)
@@ -623,6 +635,18 @@ function getSettings() {
         if (!Object.hasOwn(item, 'description')) item.description = '';
         if (!Object.hasOwn(item, 'category')) item.category = 'full';
     }
+    if (!Array.isArray(s.makeupItems)) s.makeupItems = [];
+    if (!Array.isArray(s.accessoryItems)) s.accessoryItems = [];
+    if (!Array.isArray(s.activeAccessoriesChar)) s.activeAccessoriesChar = [];
+    if (!Array.isArray(s.activeAccessoriesUser)) s.activeAccessoriesUser = [];
+    if (s.activeMakeupChar && !s.makeupItems.some(i => i?.id === s.activeMakeupChar && i.target === 'char')) s.activeMakeupChar = null;
+    if (s.activeMakeupUser && !s.makeupItems.some(i => i?.id === s.activeMakeupUser && i.target === 'user')) s.activeMakeupUser = null;
+    s.activeAccessoriesChar = s.activeAccessoriesChar.filter(id => s.accessoryItems.some(i => i?.id === id && i.target === 'char'));
+    s.activeAccessoriesUser = s.activeAccessoriesUser.filter(id => s.accessoryItems.some(i => i?.id === id && i.target === 'user'));
+    if (typeof s.promptGenAutoTemperature !== 'boolean') s.promptGenAutoTemperature = true;
+    if (!s.promptGenModelTemperatures || typeof s.promptGenModelTemperatures !== 'object' || Array.isArray(s.promptGenModelTemperatures)) {
+        s.promptGenModelTemperatures = {};
+    }
     if (!s.activeWardrobeRpg || typeof s.activeWardrobeRpg !== 'object' || Array.isArray(s.activeWardrobeRpg)) s.activeWardrobeRpg = {};
     if (!Array.isArray(s.npcFolders)) s.npcFolders = [];
     s.npcFolders = s.npcFolders.filter(folder => folder && typeof folder.id === 'string' && typeof folder.name === 'string');
@@ -642,7 +666,7 @@ function getSettings() {
     if (!Array.isArray(s.promptInstructionItems)) s.promptInstructionItems = [];
     for (const item of s.promptInstructionItems) ensurePromptInstructionDefaults(item);
     if (!s.promptInstructionItems.some(item => item.id === s.activePromptInstructionId)) s.activePromptInstructionId = 'builtin-image';
-    if (!Number.isFinite(Number(s.promptGenMaxTokens))) s.promptGenMaxTokens = 1500;
+    if (!Number.isFinite(Number(s.promptGenMaxTokens))) s.promptGenMaxTokens = 4000;
     if (!Number.isFinite(Number(s.promptGenTemperature))) s.promptGenTemperature = 0.7;
     // «Авто» became on by default (prompt + picture after every reply): switch it on once for existing settings too.
     if (!s.promptAutoDefaultApplied) { s.promptAutoGenerate = true; s.promptAutoDefaultApplied = true; }
@@ -1368,6 +1392,21 @@ function imagePromptTargetHint(settings = getSettings()) {
  */
 function getFixedAppearances(text = '', settings = getSettings()) {
     const context = SillyTavern.getContext();
+    const fmt = typeof imageApiDescFormat === 'function' ? imageApiDescFormat(settings) : 'banana';
+    const mergeForTarget = (target, baseAppearance) => {
+        const base = String(baseAppearance || '').trim();
+        if (target !== 'char' && target !== 'user') return base;
+        const hairItem = typeof getActiveHairstyleItem === 'function' ? getActiveHairstyleItem(target) : null;
+        const makeupItem = typeof getActiveMakeupItem === 'function' ? getActiveMakeupItem(target, settings) : null;
+        const hairDesc = hairItem && (settings.hairstyleSendMode || 'both') !== 'none' && typeof getItemDescription === 'function'
+            ? getItemDescription(hairItem, fmt)
+            : '';
+        const makeupDesc = makeupItem && (settings.makeupSendMode || 'both') !== 'none' && typeof getItemDescription === 'function'
+            ? getItemDescription(makeupItem, fmt)
+            : '';
+        if ((!hairDesc && !makeupDesc) || typeof applyAppearanceOverrides !== 'function') return base;
+        return base ? applyAppearanceOverrides(base, { hairstyle: hairDesc, makeup: makeupDesc, format: fmt }) : '';
+    };
     const list = [];
     const add = (name, appearance) => {
         const value = String(appearance || '').trim();
@@ -1375,9 +1414,9 @@ function getFixedAppearances(text = '', settings = getSettings()) {
     };
     const character = context.characters?.[context.characterId];
     const charProfile = character ? getCharacterProfile('char', getCurrentLibraryEntity('char', settings).key, settings) : null;
-    if (character && charProfile) add(character.name, charProfile.appearance);
+    if (character && charProfile) add(character.name, mergeForTarget('char', charProfile.appearance));
     const userProfile = getCharacterProfile('user', getCurrentLibraryEntity('user', settings).key, settings);
-    if (userProfile) add(getExtensionPersona(settings).name, userProfile.appearance);
+    if (userProfile) add(getExtensionPersona(settings).name, mergeForTarget('user', userProfile.appearance));
     if (charProfile?.rpgMode) {
         for (const rpg of charProfile.rpgCharacters || []) if (namesAppearInPrompt([rpg.name], text)) add(rpg.name, rpg.appearance);
     }
@@ -1402,7 +1441,7 @@ function getPromptGenerationContext(message, instruction, settings = getSettings
     const fixed = getFixedAppearances(sceneText, settings);
     const fixedBlock = fixed.length
         ? `<fixed_appearance>\n${fixed.map(item => `${item.name}: ${item.appearance}`).join('\n')}\n</fixed_appearance>\n`
-            + 'The look of these characters is added to the image automatically and must stay the same in every picture. When one of them is in the picture, write their name exactly as listed (as its own tag in tag prompts), then pose, expression, outfit and action. Do NOT describe or change their hair, eyes, skin, face or body.'
+            + 'The look of these characters (including any active hairstyle, makeup or accessories managed by the extension) is added to the image automatically and must stay the same in every picture. When one of them is in the picture, write their name exactly as listed (as its own tag in tag prompts), then pose, expression, outfit and action. Do NOT describe or change their hair, eyes, skin, face or body.'
         : '';
     const knownNames = [];
     for (const npc of settings.npcReferences || []) {
@@ -1440,7 +1479,7 @@ async function cleanGeneratedImagePrompt(text) {
         return { prompt: fromTags.map(tag => tag.prompt.trim()).join('\n\n'), style: fromTags[0].style || '', fromTag: true };
     }
     const prompt = raw
-        .replace(/<(think|thinking|rp_plan|plan)>[\s\S]*?<\/\1>/gi, '')
+        .replace(/<(think|thinking|thought|rp_plan|plan)>[\s\S]*?<\/\1>/gi, '')
         .replace(/^```[a-z]*\s*|```\s*$/gim, '')
         .trim()
         .replace(/^\**(?:image\s+)?prompt\**\s*:\s*/i, '')
@@ -1511,6 +1550,105 @@ function buildTavernChatPayload(context, messages, maxTokens, temperature, model
     };
 }
 
+function normalizePromptGenModelKey(modelId) {
+    return String(modelId || '')
+        .trim()
+        .replace(/^accounts\/[^/]+\/models\//i, '')
+        .replace(/^(?:google|openai|anthropic|deepseek|x-ai|meta-llama|qwen|mistralai|moonshotai|z-ai|minimax|cohere|perplexity|groq)\//i, '')
+        .toLowerCase();
+}
+
+function getEffectivePromptGenModel(settings = getSettings(), context = SillyTavern.getContext()) {
+    const selected = String(settings?.promptGenModel || '').trim();
+    if (selected) return selected;
+    const source = settings?.promptGenSource || 'tavern';
+    if (source === 'tavern-profile') {
+        const profileId = String(settings?.promptGenProfileId || '').trim();
+        const profile = profileId ? getSillyTavernConnectionProfiles(context).find(p => p.id === profileId) : null;
+        return String(profile?.model || '').trim();
+    }
+    if (source === 'tavern') {
+        const o = context?.chatCompletionSettings || {};
+        const bySource = {
+            openai: o.openai_model,
+            claude: o.claude_model,
+            makersuite: o.google_model,
+            vertexai: o.vertexai_model,
+            openrouter: o.openrouter_model,
+            deepseek: o.deepseek_model,
+            custom: o.custom_model,
+            xai: o.xai_model,
+            mistralai: o.mistralai_model,
+            groq: o.groq_model,
+            cohere: o.cohere_model,
+            perplexity: o.perplexity_model,
+        };
+        return String(bySource[o.chat_completion_source] || (typeof context?.getChatCompletionModel === 'function' ? context.getChatCompletionModel() : '') || '').trim();
+    }
+    return '';
+}
+
+function getRecommendedPromptGenTemperature(modelId) {
+    const key = normalizePromptGenModelKey(modelId);
+    if (!key) return { temperature: 0.65, label: 'По умолчанию' };
+    if (/\bgemini[-_ ]?(?:3(?:\.\d+)?|4(?:\.\d+)?)\b/i.test(key)) return { temperature: 1.0, label: 'Gemini 3/4 (офиц. 1.0)' };
+    if (/\bgemini[-_ ]?2\.5\b/i.test(key)) return { temperature: 0.7, label: 'Gemini 2.5' };
+    if (/\bgemini\b/i.test(key)) return { temperature: 0.6, label: 'Gemini' };
+    if (/(?:^|[-_/])o[134](?:[-_ ]|$)|\bgpt[-_ ]?5\b/i.test(key)) return { temperature: 1.0, label: 'OpenAI Reasoning (требует 1.0)' };
+    if (/\bgpt[-_ ]?4/i.test(key)) return { temperature: 0.6, label: 'GPT-4' };
+    if (/\bclaude\b.*thinking/i.test(key)) return { temperature: 1.0, label: 'Claude Thinking (требует 1.0)' };
+    if (/\bclaude\b/i.test(key)) return { temperature: 0.6, label: 'Claude' };
+    if (/\bdeepseek[-_ ]?(?:r1|reasoner)\b/i.test(key)) return { temperature: 0.6, label: 'DeepSeek R1' };
+    if (/\bdeepseek\b/i.test(key)) return { temperature: 0.65, label: 'DeepSeek' };
+    if (/\b(?:qwen|qwq)/i.test(key)) return { temperature: 0.6, label: 'Qwen / QwQ' };
+    if (/\bgrok\b/i.test(key)) return { temperature: 0.65, label: 'Grok' };
+    if (/\b(?:llama|mistral|mixtral|kimi|moonshot|glm|minimax|command)\b/i.test(key)) return { temperature: 0.6, label: 'Structured LLM' };
+    return { temperature: 0.65, label: 'По умолчанию' };
+}
+
+function resolvePromptGenTemperature(modelId, settings = getSettings()) {
+    const key = normalizePromptGenModelKey(modelId);
+    const manualRaw = key ? settings?.promptGenModelTemperatures?.[key] : undefined;
+    if (manualRaw !== undefined && manualRaw !== null && manualRaw !== '' && Number.isFinite(Number(manualRaw))) {
+        const clamped = Math.round(Math.max(0, Math.min(2, Number(manualRaw))) * 100) / 100;
+        return { temperature: clamped, source: 'manual', label: 'Вручную' };
+    }
+    if (settings?.promptGenAutoTemperature !== false && key) {
+        return { ...getRecommendedPromptGenTemperature(modelId), source: 'auto' };
+    }
+    const saved = Number(settings?.promptGenTemperature);
+    return {
+        temperature: Number.isFinite(saved) ? Math.round(Math.max(0, Math.min(2, saved)) * 100) / 100 : 0.65,
+        source: 'saved',
+        label: 'Текущая',
+    };
+}
+
+function recordManualPromptGenTemperature(modelId, value, settings = getSettings()) {
+    const num = Number(value);
+    const fallback = resolvePromptGenTemperature(modelId, settings).temperature;
+    const clamped = Math.round(Math.max(0, Math.min(2, Number.isFinite(num) ? num : fallback)) * 100) / 100;
+    settings.promptGenTemperature = clamped;
+    const key = normalizePromptGenModelKey(modelId);
+    if (key) {
+        if (!settings.promptGenModelTemperatures || typeof settings.promptGenModelTemperatures !== 'object' || Array.isArray(settings.promptGenModelTemperatures)) {
+            settings.promptGenModelTemperatures = {};
+        }
+        settings.promptGenModelTemperatures[key] = clamped;
+    }
+    return clamped;
+}
+
+function resetManualPromptGenTemperature(modelId, settings = getSettings()) {
+    const key = normalizePromptGenModelKey(modelId);
+    if (key && settings?.promptGenModelTemperatures && Object.hasOwn(settings.promptGenModelTemperatures, key)) {
+        delete settings.promptGenModelTemperatures[key];
+    }
+    const resolved = resolvePromptGenTemperature(modelId, settings);
+    settings.promptGenTemperature = resolved.temperature;
+    return resolved;
+}
+
 async function generateImagePromptForMessage(messageId, signal, onChunk = null) {
     const context = SillyTavern.getContext();
     const message = context.chat?.[messageId];
@@ -1518,8 +1656,10 @@ async function generateImagePromptForMessage(messageId, signal, onChunk = null) 
     const settings = getSettings();
     const instruction = getActivePromptInstruction();
     const source = settings.promptGenSource || 'tavern';
-    const temperature = Math.max(0, Math.min(2, Number(settings.promptGenTemperature) || 0.7));
-    const maxTokens = Math.max(64, Math.min(8192, Number(settings.promptGenMaxTokens) || 1500));
+    const effectiveModel = getEffectivePromptGenModel(settings, context);
+    const resolvedTemp = resolvePromptGenTemperature(effectiveModel, settings);
+    const temperature = Math.max(0, Math.min(2, Number.isFinite(resolvedTemp.temperature) ? resolvedTemp.temperature : 0.7));
+    const maxTokens = Math.max(64, Math.min(8192, Number(settings.promptGenMaxTokens) || 4000));
     const selectedModel = String(settings.promptGenModel || '').trim();
     const messages = [
         { role: 'system', content: PROMPT_GEN_SYSTEM },
@@ -2073,18 +2213,23 @@ const WARDROBE_CATEGORIES = Object.freeze({
     other: 'Другое',
 });
 
-function addWardrobeItem(name, imageData, target = 'char', category = 'full') {
+function addWardrobeItem(name, imageData, target = 'char', category = 'full', extra = {}) {
     const settings = getSettings();
     const item = {
-        id: 'ward_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8),
+        id: extra.id || ('ward_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)),
         name: name || 'Outfit',
-        imageData,
+        imageData: imageData || null,
         description: '',
         target,
         category: category in WARDROBE_CATEGORIES ? category : 'full',
         tags: [],
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        ...(extra.cardVisual ? { cardVisual: extra.cardVisual } : {}),
     };
+    if (extra.descriptions && typeof extra.descriptions === 'object') {
+        item.descriptions = { banana: String(extra.descriptions.banana || ''), novelai: String(extra.descriptions.novelai || '') };
+        item.description = pickDescription(item.descriptions, imageApiDescFormat(settings));
+    }
     settings.wardrobeItems.push(item);
     if (imageData) setItemImage(item, imageData);
     // Don't call saveSettings() here to prevent panel collapse - caller will save after render
@@ -2186,7 +2331,12 @@ let wardrobeMigrationRunning = false;
 let wardrobeMigrationAgain = false;
 
 function getWardrobeImageItems(settings = getSettings()) {
-    return [...(settings.wardrobeItems || []), ...(settings.hairstyleItems || [])];
+    return [
+        ...(settings.wardrobeItems || []),
+        ...(settings.hairstyleItems || []),
+        ...(settings.makeupItems || []),
+        ...(settings.accessoryItems || []),
+    ];
 }
 
 /** The picture is in memory only (saved as a file), not in settings.json. */
@@ -2370,16 +2520,21 @@ async function migrateWardrobeImagesToFiles() {
 // HAIRSTYLE SYSTEM
 // ============================================================
 
-function addHairstyleItem(name, imageData, target = 'char') {
+function addHairstyleItem(name, imageData, target = 'char', extra = {}) {
     const settings = getSettings();
     const item = {
-        id: 'hair_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8),
+        id: extra.id || ('hair_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)),
         name: name || 'Hairstyle',
-        imageData,
+        imageData: imageData || null,
         description: '',
         target,
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        ...(extra.cardVisual ? { cardVisual: extra.cardVisual } : {}),
     };
+    if (extra.descriptions && typeof extra.descriptions === 'object') {
+        item.descriptions = { banana: String(extra.descriptions.banana || ''), novelai: String(extra.descriptions.novelai || '') };
+        item.description = pickDescription(item.descriptions, imageApiDescFormat(settings));
+    }
     if (!settings.hairstyleItems) settings.hairstyleItems = [];
     settings.hairstyleItems.push(item);
     if (imageData) setItemImage(item, imageData);
@@ -2419,10 +2574,606 @@ function updateHairstyleItemDescription(itemId, description, format = getVisionD
     }
 }
 
+// ============================================================
+// MAKEUP & ACCESSORIES + STARTER VISUAL PRESETS
+// ============================================================
+
+function addMakeupItem(name, imageData, target = 'char', extra = {}) {
+    const settings = getSettings();
+    const item = {
+        id: extra.id || ('makeup_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)),
+        name: name || 'Макияж',
+        imageData: imageData || null,
+        description: '',
+        target,
+        createdAt: Date.now(),
+        ...(extra.cardVisual ? { cardVisual: extra.cardVisual } : {}),
+        ...(extra.isStarter ? { isStarter: true } : {}),
+    };
+    if (extra.descriptions && typeof extra.descriptions === 'object') {
+        item.descriptions = { banana: String(extra.descriptions.banana || ''), novelai: String(extra.descriptions.novelai || '') };
+        item.description = pickDescription(item.descriptions, imageApiDescFormat(settings));
+    }
+    if (!Array.isArray(settings.makeupItems)) settings.makeupItems = [];
+    settings.makeupItems.push(item);
+    if (imageData) setItemImage(item, imageData);
+    saveSettings();
+    return item;
+}
+
+function removeMakeupItem(itemId) {
+    const settings = getSettings();
+    if (settings.activeMakeupChar === itemId) settings.activeMakeupChar = null;
+    if (settings.activeMakeupUser === itemId) settings.activeMakeupUser = null;
+    const removed = (settings.makeupItems || []).filter(i => i.id === itemId);
+    settings.makeupItems = (settings.makeupItems || []).filter(i => i.id !== itemId);
+    deleteWardrobeFilesOf(removed, settings);
+    saveSettings();
+}
+
+function setActiveMakeup(itemId, target) {
+    const settings = getSettings();
+    const key = target === 'char' ? 'activeMakeupChar' : 'activeMakeupUser';
+    settings[key] = settings[key] === itemId ? null : itemId;
+    saveSettings();
+}
+
+function getActiveMakeupItem(target, settings = getSettings()) {
+    const activeId = settings?.[target === 'char' ? 'activeMakeupChar' : 'activeMakeupUser'];
+    return activeId ? ((settings.makeupItems || []).find(i => i.id === activeId) || null) : null;
+}
+
+function updateMakeupItemDescription(itemId, description, format = getVisionDescFormat()) {
+    const settings = getSettings();
+    const item = settings.makeupItems?.find(i => i.id === itemId);
+    if (item) {
+        setItemDescription(item, format, description);
+        saveSettings();
+    }
+}
+
+function addAccessoryItem(name, imageData, target = 'char', extra = {}) {
+    const settings = getSettings();
+    const item = {
+        id: extra.id || ('acc_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)),
+        name: name || 'Аксессуар',
+        imageData: imageData || null,
+        description: '',
+        target,
+        createdAt: Date.now(),
+        ...(extra.cardVisual ? { cardVisual: extra.cardVisual } : {}),
+        ...(extra.isStarter ? { isStarter: true } : {}),
+    };
+    if (extra.descriptions && typeof extra.descriptions === 'object') {
+        item.descriptions = { banana: String(extra.descriptions.banana || ''), novelai: String(extra.descriptions.novelai || '') };
+        item.description = pickDescription(item.descriptions, imageApiDescFormat(settings));
+    }
+    if (!Array.isArray(settings.accessoryItems)) settings.accessoryItems = [];
+    settings.accessoryItems.push(item);
+    if (imageData) setItemImage(item, imageData);
+    saveSettings();
+    return item;
+}
+
+function removeAccessoryItem(itemId) {
+    const settings = getSettings();
+    if (Array.isArray(settings.activeAccessoriesChar)) {
+        settings.activeAccessoriesChar = settings.activeAccessoriesChar.filter(id => id !== itemId);
+    }
+    if (Array.isArray(settings.activeAccessoriesUser)) {
+        settings.activeAccessoriesUser = settings.activeAccessoriesUser.filter(id => id !== itemId);
+    }
+    const removed = (settings.accessoryItems || []).filter(i => i.id === itemId);
+    settings.accessoryItems = (settings.accessoryItems || []).filter(i => i.id !== itemId);
+    deleteWardrobeFilesOf(removed, settings);
+    saveSettings();
+}
+
+function toggleActiveAccessory(itemId, target) {
+    const settings = getSettings();
+    const key = target === 'char' ? 'activeAccessoriesChar' : 'activeAccessoriesUser';
+    const current = Array.isArray(settings[key]) ? [...settings[key]] : [];
+    const idx = current.indexOf(itemId);
+    if (idx >= 0) current.splice(idx, 1);
+    else current.push(itemId);
+    settings[key] = current;
+    saveSettings();
+    return idx < 0;
+}
+
+function clearActiveAccessories(target) {
+    const settings = getSettings();
+    const key = target === 'char' ? 'activeAccessoriesChar' : 'activeAccessoriesUser';
+    settings[key] = [];
+    saveSettings();
+}
+
+function getActiveAccessoryItems(target, settings = getSettings()) {
+    const activeIds = settings?.[target === 'char' ? 'activeAccessoriesChar' : 'activeAccessoriesUser'];
+    if (!Array.isArray(activeIds) || activeIds.length === 0) return [];
+    const byId = new Map((settings.accessoryItems || []).map(i => [i.id, i]));
+    return activeIds.map(id => byId.get(id)).filter(Boolean);
+}
+
+function updateAccessoryItemDescription(itemId, description, format = getVisionDescFormat()) {
+    const settings = getSettings();
+    const item = settings.accessoryItems?.find(i => i.id === itemId);
+    if (item) {
+        setItemDescription(item, format, description);
+        saveSettings();
+    }
+}
+
+const STARTER_COSMETIC_PRESETS = Object.freeze({
+    makeup: [
+        {
+            slug: 'smoky',
+            name: 'Смоки',
+            subtitle: 'дымка + нюд губы',
+            palette: ['#24202b', '#52495e', '#c99c8c'],
+            svg: 'smoky',
+            descriptions: {
+                novelai: 'smoky eyes, dark eyeshadow, winged eyeliner, mascara, matte nude lips, soft blush',
+                banana: 'Full smoky eye makeup with dark blended eyeshadow, sharp winged eyeliner, curled dark lashes, matte nude-beige lips, and subtle sculpted blush.',
+            },
+        },
+        {
+            slug: 'gothic',
+            name: 'Готический',
+            subtitle: 'стрелки + тёмные губы',
+            palette: ['#181218', '#5e1726', '#d8c9d8'],
+            svg: 'gothic',
+            descriptions: {
+                novelai: 'gothic makeup, dark eyeshadow, thick black eyeliner, winged eyeliner, dark lipstick, black lips, pale highlighter',
+                banana: 'Dramatic gothic makeup with deep dark smudged eyeshadow, bold black winged eyeliner, matte dark burgundy-black lipstick, and cool luminous highlighter.',
+            },
+        },
+        {
+            slug: 'nude',
+            name: 'Нюд',
+            subtitle: 'естественный + блеск',
+            palette: ['#c89e86', '#dfb8a6', '#e9c5be'],
+            svg: 'nude',
+            descriptions: {
+                novelai: 'natural makeup, soft brown eyeshadow, thin eyeliner, glossy lips, nude lips, soft peach blush',
+                banana: 'Soft everyday nude makeup with warm neutral eyeshadow, delicate thin eyeliner, hydrated natural glossy lips, and gentle peach blush.',
+            },
+        },
+        {
+            slug: 'party',
+            name: 'Вечерний',
+            subtitle: 'шиммер + красные губы',
+            palette: ['#d6a64c', '#c8233a', '#f2dce2'],
+            svg: 'party',
+            descriptions: {
+                novelai: 'glam makeup, shimmer eyeshadow, glitter makeup, winged eyeliner, glossy red lips, bright highlighter',
+                banana: 'Glamorous evening party makeup with shimmering metallic eyeshadow, sleek winged eyeliner, glossy rich red lips, and glowing cheek highlighter.',
+            },
+        },
+        {
+            slug: 'bright',
+            name: 'Яркий',
+            subtitle: 'акцент глаз + ягода',
+            palette: ['#e24e9a', '#8c3bf5', '#d92f6c'],
+            svg: 'bright',
+            descriptions: {
+                novelai: 'colorful makeup, pink eyeshadow, colored eyeliner, glossy pink lips, berry lip tint, rosy blush',
+                banana: 'Vibrant editorial makeup with bright pink-berry eyeshadow blend, playful graphic eyeliner, glossy vivid pink-berry lips, and fresh rosy blush.',
+            },
+        },
+        {
+            slug: 'cute',
+            name: 'Милый',
+            subtitle: 'румянец + тинт',
+            palette: ['#f598b5', '#fbc2d4', '#ff7da8'],
+            svg: 'cute',
+            descriptions: {
+                novelai: 'soft makeup, light pink eyeshadow, thin eyeliner, gradient lips, pink lip gloss, rosy blush, aegyo sal',
+                banana: 'Cute soft makeup with pastel pink shimmer eyeshadow, delicate thin eyeliner, glossy gradient pink-tint lips, and sweet rosy blush across the cheeks.',
+            },
+        },
+    ],
+    hairstyle: [
+        {
+            slug: 'messy_bun',
+            name: 'Небрежный пучок',
+            subtitle: 'пучок + прядки',
+            palette: ['#f3b8c8', '#a08496', '#332830'],
+            svg: 'messy_bun',
+            descriptions: {
+                novelai: 'messy hair bun, high hair bun, loose strands, wispy bangs, hair ornament',
+                banana: 'High messy hair bun with soft loose face-framing tendrils and light wispy bangs.',
+            },
+        },
+        {
+            slug: 'high_ponytail',
+            name: 'Высокий хвост',
+            subtitle: 'хвост + чёлка',
+            palette: ['#b5d3f8', '#7898c0', '#252d3a'],
+            svg: 'high_ponytail',
+            descriptions: {
+                novelai: 'high ponytail, sleek hair, swept bangs, long hair',
+                banana: 'Sleek high ponytail pulled neatly back with soft side-swept bangs.',
+            },
+        },
+        {
+            slug: 'soft_waves',
+            name: 'Мягкие локоны',
+            subtitle: 'волны на пробор',
+            palette: ['#f6cfa6', '#b88f6d', '#35271f'],
+            svg: 'soft_waves',
+            descriptions: {
+                novelai: 'long hair, wavy hair, soft curls, parted bangs, sidelocks',
+                banana: 'Long flowing hair styled into soft voluminous waves with center-parted bangs.',
+            },
+        },
+        {
+            slug: 'twin_braids',
+            name: 'Две косы',
+            subtitle: 'две косички',
+            palette: ['#c8e4b6', '#7ba46c', '#263322'],
+            svg: 'twin_braids',
+            descriptions: {
+                novelai: 'twin braids, braided hair, parted bangs, sidelocks',
+                banana: 'Neat twin braids resting forward over the shoulders with soft parted bangs.',
+            },
+        },
+        {
+            slug: 'bob_cut',
+            name: 'Каре',
+            subtitle: 'короткое + прямая чёлка',
+            palette: ['#d8c4f4', '#8b76b0', '#2b2436'],
+            svg: 'bob_cut',
+            descriptions: {
+                novelai: 'short hair, bob cut, tucked hair, blunt bangs',
+                banana: 'Classic chin-length bob cut with clean blunt bangs and smooth inward ends.',
+            },
+        },
+        {
+            slug: 'half_updo',
+            name: 'Мальвинка',
+            subtitle: 'полураспущенные',
+            palette: ['#f5b8a8', '#b8766a', '#352220'],
+            svg: 'half_updo',
+            descriptions: {
+                novelai: 'medium hair, half updo, wavy hair, hair ribbon, face framing hair',
+                banana: 'Medium-length wavy half-updo hairstyle gathered cleanly at the back with soft face-framing strands.',
+            },
+        },
+    ],
+    accessory: [
+        {
+            slug: 'glasses',
+            name: 'Тонкие очки',
+            subtitle: 'круглая оправа',
+            palette: ['#e4c580', '#9ab2c8', '#22262e'],
+            svg: 'glasses',
+            descriptions: {
+                novelai: 'glasses, round eyewear, thin frame glasses',
+                banana: 'Delicate thin-rimmed round glasses.',
+            },
+        },
+        {
+            slug: 'choker',
+            name: 'Чёрный чокер',
+            subtitle: 'чокер + подвеска',
+            palette: ['#d4d8e0', '#6c6874', '#16141a'],
+            svg: 'choker',
+            descriptions: {
+                novelai: 'black choker, silver pendant, thin necklace',
+                banana: 'Minimalist black choker with a small silver pendant.',
+            },
+        },
+        {
+            slug: 'hoops',
+            name: 'Серьги-кольца и цепочка',
+            subtitle: 'золотой сет',
+            palette: ['#f2cf78', '#b99346', '#2a2216'],
+            svg: 'hoops',
+            descriptions: {
+                novelai: 'hoop earrings, gold earrings, layered necklace',
+                banana: 'Classic gold hoop earrings paired with a fine layered chain necklace.',
+            },
+        },
+        {
+            slug: 'pearl',
+            name: 'Жемчужный сет',
+            subtitle: 'серьги + нить + заколка',
+            palette: ['#faf2ea', '#dfcab8', '#302729'],
+            svg: 'pearl',
+            descriptions: {
+                novelai: 'pearl necklace, pearl earrings, hairclip',
+                banana: 'Elegant pearl drop earrings, delicate pearl necklace, and a small decorative hairclip.',
+            },
+        },
+        {
+            slug: 'beret',
+            name: 'Берет',
+            subtitle: 'классический акцент',
+            palette: ['#3d3846', '#9a8ca2', '#1b1820'],
+            svg: 'beret',
+            descriptions: {
+                novelai: 'beret, black beret, earrings',
+                banana: 'Classic slanted black beret hat with subtle small earrings.',
+            },
+        },
+        {
+            slug: 'sunglasses',
+            name: 'Солнцезащитные очки',
+            subtitle: 'тёмные линзы',
+            palette: ['#9ac8f0', '#2b3240', '#12151c'],
+            svg: 'sunglasses',
+            descriptions: {
+                novelai: 'sunglasses, tinted eyewear, earrings',
+                banana: 'Stylish dark tinted sunglasses with sleek frames.',
+            },
+        },
+    ],
+});
+
+function presetSvgArtwork(kind, slug, palette = ['#ffb6c1', '#a8687a', '#241a1e']) {
+    const [c1, c2, bg] = palette;
+    if (kind === 'makeup') {
+        const glitter = slug === 'party' ? '<circle cx="28" cy="24" r="1.4" fill="#ffe694"/><circle cx="72" cy="26" r="1.3" fill="#ffe694"/><circle cx="50" cy="18" r="1.2" fill="#fff"/>' : '';
+        const blush = (slug === 'cute' || slug === 'nude' || slug === 'bright')
+            ? `<ellipse cx="24" cy="49" rx="9" ry="4.5" fill="${c1}" opacity="0.48"/><ellipse cx="76" cy="49" rx="9" ry="4.5" fill="${c1}" opacity="0.48"/>`
+            : `<ellipse cx="22" cy="49" rx="8" ry="3.5" fill="${c2}" opacity="0.32"/><ellipse cx="78" cy="49" rx="8" ry="3.5" fill="${c2}" opacity="0.32"/>`;
+        return `<svg viewBox="0 0 100 84" class="iig-visual-svg" aria-hidden="true">
+            <defs><linearGradient id="mk_${slug}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}" stop-opacity="0.35"/><stop offset="100%" stop-color="${bg}" stop-opacity="0.9"/></linearGradient></defs>
+            <rect width="100" height="84" rx="10" fill="url(#mk_${slug})"/>
+            ${glitter}
+            <path d="M16 32 Q29 22 42 32 Q29 37 16 32 Z" fill="${c1}" opacity="0.65"/>
+            <path d="M58 32 Q71 22 84 32 Q71 37 58 32 Z" fill="${c1}" opacity="0.65"/>
+            <path d="M14 31 Q29 24 42 32 M13 28 L17 31" stroke="#f5eff2" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <path d="M58 32 Q71 24 86 31 M87 28 L83 31" stroke="#f5eff2" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <ellipse cx="29" cy="31" rx="3.5" ry="3.8" fill="#18131a"/>
+            <ellipse cx="71" cy="31" rx="3.5" ry="3.8" fill="#18131a"/>
+            <circle cx="30" cy="29.5" r="1.2" fill="#fff"/>
+            <circle cx="72" cy="29.5" r="1.2" fill="#fff"/>
+            ${blush}
+            <path d="M35 61 Q44 55 50 58 Q56 55 65 61 Q50 71 35 61 Z" fill="${c2}"/>
+            <path d="M37 61 Q50 64 63 61" stroke="rgba(255,255,255,0.45)" stroke-width="1.3" fill="none"/>
+        </svg>`;
+    }
+    if (kind === 'hairstyle') {
+        const shapes = {
+            messy_bun: `<circle cx="50" cy="18" r="11" fill="${c1}" opacity="0.92"/><ellipse cx="50" cy="38" rx="18" ry="16" fill="${c1}" opacity="0.88"/><path d="M31 32 Q36 22 50 22 Q64 22 69 32 Q62 28 50 30 Q38 28 31 32 Z" fill="${c2}"/><path d="M29 36 Q26 52 30 62 M71 36 Q74 52 70 62" stroke="${c1}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`,
+            high_ponytail: `<path d="M55 18 Q79 20 81 56 Q72 48 67 66 Q61 48 56 26 Z" fill="${c2}"/><ellipse cx="50" cy="37" rx="17" ry="15" fill="${c1}" opacity="0.9"/><rect x="47" y="19" width="8" height="4" rx="2" fill="#fff" opacity="0.8"/><path d="M34 32 Q45 24 65 30 Q54 34 34 32 Z" fill="${c2}"/>`,
+            soft_waves: `<path d="M24 38 Q22 54 27 72 L73 72 Q78 54 76 38 Q74 17 50 17 Q26 17 24 38 Z" fill="${c2}"/><path d="M28 40 Q32 54 27 68 M72 40 Q68 54 73 68" stroke="${c1}" stroke-width="3" fill="none" stroke-linecap="round"/><ellipse cx="50" cy="40" rx="15" ry="17" fill="${c1}" opacity="0.35"/><path d="M34 29 Q45 22 50 31 Q55 22 66 29" stroke="${c1}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+            twin_braids: `<ellipse cx="50" cy="33" rx="17" ry="15" fill="${c1}" opacity="0.9"/><circle cx="31" cy="48" r="5" fill="${c2}"/><circle cx="31" cy="57" r="4.5" fill="${c1}"/><circle cx="31" cy="65" r="4" fill="${c2}"/><circle cx="69" cy="48" r="5" fill="${c2}"/><circle cx="69" cy="57" r="4.5" fill="${c1}"/><circle cx="69" cy="65" r="4" fill="${c2}"/>`,
+            bob_cut: `<path d="M27 36 Q26 57 34 61 L66 61 Q74 57 73 36 Q71 17 50 17 Q29 17 27 36 Z" fill="${c1}" opacity="0.9"/><path d="M34 26 L66 26 L66 34 L34 34 Z" fill="${c2}" opacity="0.9"/>`,
+            half_updo: `<path d="M26 37 Q24 58 29 70 L71 70 Q76 58 74 37 Q72 17 50 17 Q28 17 26 37 Z" fill="${c2}" opacity="0.88"/><path d="M36 27 Q50 20 64 27" stroke="${c1}" stroke-width="3.5" fill="none"/><path d="M44 26 L56 26 L50 31 Z" fill="#fff" opacity="0.85"/><path d="M30 42 Q26 55 32 67 M70 42 Q74 55 68 67" stroke="${c1}" stroke-width="2.5" fill="none"/>`,
+        };
+        return `<svg viewBox="0 0 100 84" class="iig-visual-svg" aria-hidden="true">
+            <rect width="100" height="84" rx="10" fill="${bg}"/>
+            ${shapes[slug] || shapes.messy_bun}
+            <circle cx="50" cy="44" r="12" fill="rgba(255,244,240,0.16)" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+        </svg>`;
+    }
+    if (kind === 'outfit' || kind === 'wardrobe') {
+        const outfitShapes = {
+            dress: `<path d="M38 18 L44 26 L56 26 L62 18 L66 28 L58 38 L74 68 Q50 75 26 68 L42 38 L34 28 Z" fill="${c1}" stroke="${c2}" stroke-width="1.6"/>`,
+            coat: `<path d="M34 18 L44 23 L50 32 L56 23 L66 18 L76 32 L71 69 H29 L24 32 Z" fill="${c2}" stroke="${c1}" stroke-width="1.6"/><line x1="50" y1="32" x2="50" y2="69" stroke="${c1}" stroke-width="1.5"/>`,
+            casual: `<path d="M34 18 L43 23 Q50 26 57 23 L66 18 L76 30 L68 38 L62 34 L63 50 H37 L38 34 L32 38 L24 30 Z" fill="${c1}"/><path d="M37 50 H63 L67 70 H54 L50 57 L46 70 H33 Z" fill="${c2}"/>`,
+            gothic: `<path d="M39 17 L50 24 L61 17 L64 31 L56 41 L76 69 Q50 74 24 69 L44 41 L36 31 Z" fill="#18121c" stroke="${c1}" stroke-width="1.7"/><path d="M44 41 H56" stroke="${c2}" stroke-width="2.2"/>`,
+            evening: `<path d="M40 20 Q50 26 60 20 L58 38 L73 70 Q58 75 50 56 Q42 75 27 70 L42 38 Z" fill="${c1}" stroke="${c2}" stroke-width="1.5"/><circle cx="30" cy="24" r="1.4" fill="#fff"/><circle cx="70" cy="25" r="1.2" fill="#fff"/>`,
+            cozy: `<path d="M32 20 Q50 28 68 20 L78 36 L70 43 L64 36 L65 65 H35 L36 36 L30 43 L22 36 Z" fill="${c1}" stroke="${c2}" stroke-width="1.6"/><path d="M40 22 Q50 31 60 22" fill="none" stroke="#fff" stroke-width="2" opacity="0.65"/>`,
+        };
+        return `<svg viewBox="0 0 100 84" class="iig-visual-svg" aria-hidden="true">
+            <rect width="100" height="84" rx="10" fill="${bg}"/>
+            ${outfitShapes[slug] || outfitShapes.dress}
+        </svg>`;
+    }
+    const accShapes = {
+        glasses: `<circle cx="33" cy="42" r="14" fill="rgba(255,255,255,0.08)" stroke="${c1}" stroke-width="2.6"/><circle cx="67" cy="42" r="14" fill="rgba(255,255,255,0.08)" stroke="${c1}" stroke-width="2.6"/><path d="M47 42 Q50 39 53 42 M14 39 L19 42 M81 42 L86 39" stroke="${c1}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`,
+        choker: `<path d="M24 34 Q50 45 76 34 L76 43 Q50 54 24 43 Z" fill="#101014" stroke="${c2}" stroke-width="1.2"/><line x1="50" y1="48" x2="50" y2="56" stroke="${c1}" stroke-width="1.8"/><polygon points="50,55 55,62 50,69 45,62" fill="${c1}"/>`,
+        hoops: `<circle cx="29" cy="44" r="11" fill="none" stroke="${c1}" stroke-width="3"/><circle cx="71" cy="44" r="11" fill="none" stroke="${c1}" stroke-width="3"/><path d="M35 55 Q50 69 65 55" fill="none" stroke="${c2}" stroke-width="1.8"/><circle cx="50" cy="64" r="2.6" fill="${c1}"/>`,
+        pearl: `<path d="M28 45 Q50 63 72 45" fill="none" stroke="${c2}" stroke-width="1.5"/><circle cx="34" cy="51" r="3.4" fill="${c1}"/><circle cx="42" cy="56" r="3.6" fill="${c1}"/><circle cx="50" cy="58" r="4" fill="${c1}"/><circle cx="58" cy="56" r="3.6" fill="${c1}"/><circle cx="66" cy="51" r="3.4" fill="${c1}"/><circle cx="24" cy="30" r="3.5" fill="${c1}"/><circle cx="76" cy="30" r="3.5" fill="${c1}"/>`,
+        beret: `<ellipse cx="50" cy="43" rx="28" ry="15" transform="rotate(-10 50 43)" fill="${c1}" stroke="${c2}" stroke-width="1.6"/><path d="M52 24 L54 29" stroke="${c2}" stroke-width="2.4" stroke-linecap="round"/><path d="M26 49 Q50 56 74 47" stroke="${c2}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+        sunglasses: `<path d="M17 33 H45 L42 51 Q30 55 20 49 Z" fill="${c2}" stroke="${c1}" stroke-width="2"/><path d="M55 33 H83 L80 49 Q70 55 58 51 Z" fill="${c2}" stroke="${c1}" stroke-width="2"/><line x1="45" y1="36" x2="55" y2="36" stroke="${c1}" stroke-width="2.2"/><line x1="23" y1="38" x2="31" y2="46" stroke="rgba(255,255,255,0.45)" stroke-width="1.8" stroke-linecap="round"/>`,
+    };
+    return `<svg viewBox="0 0 100 84" class="iig-visual-svg" aria-hidden="true">
+        <rect width="100" height="84" rx="10" fill="${bg}"/>
+        ${accShapes[slug] || accShapes.glasses}
+    </svg>`;
+}
+
+function renderPresetCardVisual(visual, compact = false) {
+    if (!visual || typeof visual !== 'object') return '';
+    const palette = Array.isArray(visual.palette) ? visual.palette : ['#ffb6c1', '#a8687a', '#241a1e'];
+    const dots = palette.map(color => `<span class="iig-visual-swatch" style="background:${escapeHtml(color)}"></span>`).join('');
+    return `<div class="iig-wardrobe-card-img iig-visual-card${compact ? ' is-compact' : ''}">
+        ${presetSvgArtwork(visual.kind, visual.slug, palette)}
+        ${visual.subtitle ? `<div class="iig-visual-caption"><span>${escapeHtml(visual.subtitle)}</span><span class="iig-visual-swatches">${dots}</span></div>` : ''}
+    </div>`;
+}
+
+function renderItemCardMedia(item, kind = 'outfit', compact = false) {
+    if (hasItemImage(item)) {
+        const cls = compact ? '' : ' class="iig-wardrobe-card-img" draggable="false"';
+        return `<img${cls} src="${itemImageSrc(item)}" alt="${escapeHtml(item?.name || '')}">`;
+    }
+    const visual = item?.cardVisual;
+    if (visual?.emoji) {
+        return `<div class="iig-wardrobe-card-img iig-visual-card iig-emoji-card${compact ? ' is-compact' : ''}">
+            <span class="iig-emoji-glyph" aria-hidden="true">${escapeHtml(visual.emoji)}</span>
+        </div>`;
+    }
+    if (visual?.slug) {
+        return renderPresetCardVisual({ kind: visual.kind || kind, ...visual }, compact);
+    }
+    return `<div class="iig-wardrobe-card-img iig-title-card${compact ? ' is-compact' : ''}">
+        <span class="iig-title-card-label">${escapeHtml(item?.name || '')}</span>
+    </div>`;
+}
+
+const TEXT_ITEM_EMOJIS = Object.freeze({
+    outfit: ['👗', '🧥', '👚', '🖤', '🎀', '🩰', '👔', '🌙', '❄️', '🌸'],
+    hairstyle: ['💇‍♀️', '🎀', '✨', '🌊', '🌀', '🍒', '👑', '🌸', '🖤', '💫'],
+    makeup: ['💄', '💋', '✨', '🖤', '🌸', '🔥', '💎', '🦋', '🌙', '🌹'],
+    accessory: ['👓', '🕶️', '📿', '💎', '💍', '🎩', '🧣', '🧤', '🎀', '⌚'],
+});
+
+const TEXT_ITEM_SYMBOLS = Object.freeze({
+    outfit: [
+        { slug: 'dress', label: 'Платье', palette: ['#f3b8c8', '#a85f77', '#271a22'] },
+        { slug: 'coat', label: 'Пальто', palette: ['#cbb49d', '#6e5848', '#221b18'] },
+        { slug: 'casual', label: 'Повседнев.', palette: ['#9ec2ec', '#4b6c94', '#1a2330'] },
+        { slug: 'gothic', label: 'Готика', palette: ['#cf3e5f', '#72233b', '#17111a'] },
+        { slug: 'evening', label: 'Вечернее', palette: ['#ecc66d', '#9e7428', '#241c13'] },
+        { slug: 'cozy', label: 'Свитер', palette: ['#f5c2be', '#b87a7a', '#2b1e20'] },
+    ],
+    hairstyle: STARTER_COSMETIC_PRESETS.hairstyle.map(s => ({ slug: s.slug, label: s.name, palette: s.palette })),
+    makeup: STARTER_COSMETIC_PRESETS.makeup.map(s => ({ slug: s.slug, label: s.name, palette: s.palette })),
+    accessory: STARTER_COSMETIC_PRESETS.accessory.map(s => ({ slug: s.slug, label: s.name, palette: s.palette })),
+});
+
+function openTextWardrobeItemDialog(kind, { defaultName = '' } = {}) {
+    const normalizedKind = kind === 'wardrobe' ? 'outfit' : (kind === 'hair' ? 'hairstyle' : kind);
+    const titleMap = {
+        outfit: 'Новый наряд без фото',
+        hairstyle: 'Новая причёска без фото',
+        makeup: 'Новый макияж без фото',
+        accessory: 'Новый аксессуар без фото',
+    };
+    const emojis = TEXT_ITEM_EMOJIS[normalizedKind] || TEXT_ITEM_EMOJIS.outfit;
+    const symbols = TEXT_ITEM_SYMBOLS[normalizedKind] || TEXT_ITEM_SYMBOLS.outfit;
+    return new Promise(resolve => {
+        if (typeof document === 'undefined' || !document.body) { resolve(null); return; }
+        const dialog = document.createElement('dialog');
+        dialog.className = 'iig-style-dialog iig-text-item-dialog';
+        let selectedVisual = null; // null = centered title card
+
+        dialog.innerHTML = `
+            <div class="iig-style-dialog-box">
+                <h4><i class="fa-solid fa-font" aria-hidden="true"></i> ${escapeHtml(titleMap[normalizedKind] || 'Новый элемент')}</h4>
+                <label class="iig-style-dialog-field">
+                    <span>Название</span>
+                    <input type="text" class="text_pole iig-ti-name" value="${escapeHtml(defaultName)}" placeholder="Например: Чёрное пальто / Смоки / Очки...">
+                </label>
+                <div class="iig-style-dialog-field">
+                    <span>Оформление карточки <small>(по умолчанию — название по центру)</small></span>
+                    <div class="iig-ti-visual-modes">
+                        <button type="button" class="menu_button iig-ti-none is-selected">Только название</button>
+                    </div>
+                    <div class="iig-ti-emoji-grid">
+                        ${emojis.map(em => `<button type="button" class="iig-ti-pick-emoji" data-emoji="${escapeHtml(em)}" title="Выбрать эмодзи">${escapeHtml(em)}</button>`).join('')}
+                    </div>
+                    <div class="iig-ti-svg-grid">
+                        ${symbols.map(sym => `<button type="button" class="iig-ti-pick-svg" data-slug="${escapeHtml(sym.slug)}" title="${escapeHtml(sym.label)}">${presetSvgArtwork(normalizedKind, sym.slug, sym.palette)}</button>`).join('')}
+                    </div>
+                </div>
+                <label class="iig-style-dialog-field">
+                    <span>Описание для промпта <small>(необязательно, вводится вручную)</small></span>
+                    <textarea class="text_pole iig-ti-desc" rows="3" placeholder="Теги или текстовое описание..."></textarea>
+                </label>
+                <div class="iig-style-dialog-actions">
+                    <button type="button" class="menu_button iig-ti-cancel">Отмена</button>
+                    <button type="button" class="menu_button iig-style-dialog-primary iig-ti-save">Создать</button>
+                </div>
+            </div>
+        `;
+
+        const host = (typeof iigWardrobeModal !== 'undefined' && iigWardrobeModal?.isConnected)
+            ? (iigWardrobeModal.querySelector('#iig-wardrobe-modal') || iigWardrobeModal)
+            : document.body;
+        host.appendChild(dialog);
+
+        const clearSelected = () => dialog.querySelectorAll('.iig-ti-none, .iig-ti-pick-emoji, .iig-ti-pick-svg').forEach(el => el.classList.remove('is-selected'));
+        dialog.querySelector('.iig-ti-none')?.addEventListener('click', e => {
+            clearSelected();
+            e.currentTarget.classList.add('is-selected');
+            selectedVisual = null;
+        });
+        dialog.querySelectorAll('.iig-ti-pick-emoji').forEach(btn => btn.addEventListener('click', () => {
+            clearSelected();
+            btn.classList.add('is-selected');
+            selectedVisual = { kind: normalizedKind, emoji: btn.dataset.emoji };
+        }));
+        dialog.querySelectorAll('.iig-ti-pick-svg').forEach(btn => btn.addEventListener('click', () => {
+            clearSelected();
+            btn.classList.add('is-selected');
+            const sym = symbols.find(s => s.slug === btn.dataset.slug);
+            selectedVisual = sym ? { kind: normalizedKind, slug: sym.slug, palette: sym.palette } : null;
+        }));
+
+        let settled = false;
+        const finish = value => {
+            if (settled) return;
+            settled = true;
+            try { if (dialog.open) dialog.close(); } catch (_) { /* ignore */ }
+            dialog.remove();
+            resolve(value);
+        };
+        dialog.addEventListener('close', () => finish(null));
+        dialog.querySelector('.iig-ti-cancel')?.addEventListener('click', () => finish(null));
+        dialog.querySelector('.iig-ti-save')?.addEventListener('click', () => {
+            const name = String(dialog.querySelector('.iig-ti-name')?.value || '').trim();
+            if (!name) {
+                toastr?.warning?.('Введите название');
+                dialog.querySelector('.iig-ti-name')?.focus();
+                return;
+            }
+            const description = String(dialog.querySelector('.iig-ti-desc')?.value || '').trim();
+            finish({ name, cardVisual: selectedVisual, description });
+        });
+        const shield = typeof shieldDrawerDialog === 'function' ? shieldDrawerDialog(dialog) : () => {};
+        dialog.addEventListener('close', shield, { once: true });
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        dialog.querySelector('.iig-ti-name')?.focus();
+    });
+}
+
+function seedStarterCosmetics(settings = getSettings(), { force = false } = {}) {
+    if (settings.starterCosmeticsSeeded && !force) return 0;
+    if (!Array.isArray(settings.hairstyleItems)) settings.hairstyleItems = [];
+    if (!Array.isArray(settings.makeupItems)) settings.makeupItems = [];
+    if (!Array.isArray(settings.accessoryItems)) settings.accessoryItems = [];
+
+    const fmt = imageApiDescFormat(settings);
+    let added = 0;
+    const ensureList = (list, kind, prefix) => {
+        const specs = STARTER_COSMETIC_PRESETS[kind] || [];
+        for (const target of ['user', 'char']) {
+            for (const spec of specs) {
+                const id = `${prefix}_${target}_${spec.slug}`;
+                if (list.some(i => i?.id === id)) continue;
+                const descriptions = { banana: spec.descriptions.banana, novelai: spec.descriptions.novelai };
+                list.push({
+                    id,
+                    name: spec.name,
+                    imageData: null,
+                    description: pickDescription(descriptions, fmt),
+                    descriptions,
+                    target,
+                    isStarter: true,
+                    cardVisual: { kind, slug: spec.slug, palette: spec.palette, subtitle: spec.subtitle },
+                    createdAt: Date.now(),
+                });
+                added++;
+            }
+        }
+    };
+
+    ensureList(settings.makeupItems, 'makeup', 'starter_makeup');
+    ensureList(settings.hairstyleItems, 'hairstyle', 'starter_hair');
+    ensureList(settings.accessoryItems, 'accessory', 'starter_acc');
+    settings.starterCosmeticsSeeded = true;
+    return added;
+}
+
 const VISION_PROMPTS = Object.freeze({
     hairstyle: {
-        banana: 'Describe this hairstyle in detail for a character in a roleplay. Focus on: length, color, texture, style (straight/curly/wavy), cut, notable features (bangs, layers, etc), accessories. Be concise but thorough (2-3 sentences). Write in English.',
-        novelai: "You tag pictures for NovelAI Diffusion. List ONLY the hairstyle in this picture. Write tags exactly the way NovelAI expects them: real Danbooru tag names only, lowercase, words separated by spaces (never underscores: \"pleated skirt\", not \"pleated_skirt\"), one concept per tag, comma-separated. No sentences, no articles, no invented phrases (\"cozy autumn ensemble\" is not a tag), no weights or brackets. Typical tags: short hair, medium hair, long hair, very long hair, pink hair, blonde hair, streaked hair, two-tone hair, gradient hair, straight hair, wavy hair, curly hair, drill hair, ponytail, high ponytail, twintails, braid, twin braids, french braid, hair bun, single hair bun, double bun, bob cut, hime cut, blunt bangs, swept bangs, parted bangs, sidelocks, hair over one eye, ahoge, hair ribbon, hair bow, hair flower, hairclip. Do NOT tag the face, eyes, clothes, pose, background, lighting or art style, and never photo or realistic. Output one line of 4-12 tags and nothing else.",
+        banana: 'Describe ONLY the hairstyle cut, length, shape, waves/curls, bangs, and hair ornaments in detail for a character in a roleplay. Do NOT mention hair color, eye color, face, skin, or clothing — hair color comes from the character profile. Be concise (1-2 sentences). Write in English.',
+        novelai: "You tag pictures for NovelAI Diffusion. List ONLY the hairstyle cut, length, texture, bangs and hair ornaments in this picture. NEVER tag or mention hair color (do NOT write blonde hair, pink hair, black hair, brown hair, streaked hair, two-tone hair or any color — natural hair color comes from the character's base profile). Write tags exactly the way NovelAI expects them: real Danbooru tag names only, lowercase, words separated by spaces (never underscores: \"messy hair bun\", not \"messy_hair_bun\"), one concept per tag, comma-separated. No sentences, no articles, no weights or brackets. Typical tags: short hair, medium hair, long hair, very long hair, straight hair, wavy hair, curly hair, messy hair, drill hair, ponytail, high ponytail, low ponytail, twintails, braid, twin braids, french braid, hair bun, messy hair bun, double bun, bob cut, hime cut, half updo, blunt bangs, swept bangs, parted bangs, wispy bangs, sidelocks, hair over one eye, ahoge, hair ribbon, hairclip. Do NOT tag hair color, face, eyes, clothes, pose, background, lighting or art style, and never photo or realistic. Output one line of 3-10 tags and nothing else.",
+    },
+    makeup: {
+        banana: 'Describe ONLY the cosmetic makeup visible in this picture (eyeshadow, eyeliner, lashes/mascara, lipstick/lip gloss color and finish, blush, highlighter, face shimmer). Do NOT mention natural eye color, hair, face shape, skin tone, freckles, clothing, or art style. Be concise (1-2 sentences). Write in English.',
+        novelai: "You tag pictures for NovelAI Diffusion. List ONLY the cosmetic makeup worn in this picture (eyes, lips, cheeks). NEVER tag eye color (no blue eyes, brown eyes, green eyes), hair, face shape, skin tone, freckles, moles, clothing, pose, background or art style, and never photo or realistic. Write real Danbooru tag names only, lowercase, words separated by spaces (never underscores), comma-separated, no sentences, no weights or brackets. Typical tags: natural makeup, light makeup, heavy makeup, gothic makeup, glam makeup, smoky eyes, dark eyeshadow, pink eyeshadow, shimmer eyeshadow, winged eyeliner, black eyeliner, mascara, glossy lips, matte lips, red lipstick, nude lips, dark lipstick, pink lip gloss, gradient lips, soft blush, rosy blush, highlighter, glitter makeup. Output one line of 3-10 tags and nothing else.",
+    },
+    accessory: {
+        banana: 'Describe ONLY the wearable accessories visible in this picture (glasses, sunglasses, chokers, necklaces, earrings, hats, berets, hairclips, brooches, scarves, gloves, watches, bracelets). Do NOT mention fabric or material textures, the person, hair, face, or main outfit. Be concise (1-2 sentences). Write in English.',
+        novelai: "You tag pictures for NovelAI Diffusion. List ONLY the wearable accessories visible in this picture. NEVER tag fabric or material textures (no metal texture, leather texture, silk, velvet, wool, cotton, denim, ribbed, knitted, glossy texture, textured), NEVER tag the person, hair, face, skin, clothing, pose or background, and never photo or realistic. Write real Danbooru tag names only, lowercase, words separated by spaces (never underscores), comma-separated, no sentences, no weights or brackets. Typical tags: glasses, round eyewear, sunglasses, choker, black choker, necklace, pearl necklace, pendant, earrings, hoop earrings, stud earrings, beret, hat, hairclip, hair bow, hair ribbon, scarf, fingerless gloves, bracelet, wristwatch. Output one line of 2-10 tags and nothing else.",
     },
     appearance: {
         banana: 'Describe this character\'s physical appearance for a roleplay image prompt. Focus on face, hair, eyes, body type, age impression, skin tone and distinctive features (freckles, scars, tattoos, ears, horns). Do not describe the clothing, pose, background, lighting or the art style of the picture. Be concise but detailed in 2-4 sentences. Write in English.',
@@ -2517,6 +3268,141 @@ function setProfileAppearance(profile, format, value) {
     profile.appearance = pickDescription(profile.appearances, imageApiDescFormat());
 }
 
+// ---------- Smart hairstyle & makeup override engine (keeps identity intact) ----------
+
+function splitNovelAITagsPreservingWeights(text) {
+    const input = String(text || '').trim();
+    if (!input) return [];
+    const tokens = [];
+    let current = '';
+    let inWeight = false;
+    for (let i = 0; i < input.length; i++) {
+        if (input[i] === ':' && input[i + 1] === ':') {
+            current += '::';
+            inWeight = !inWeight;
+            i++;
+            continue;
+        }
+        if (input[i] === ',' && !inWeight) {
+            const trimmed = current.trim();
+            if (trimmed) tokens.push(trimmed);
+            current = '';
+            continue;
+        }
+        current += input[i];
+    }
+    const tail = current.trim();
+    if (tail) tokens.push(tail);
+    return tokens;
+}
+
+function getAppearanceOverrideRules() {
+    return getAppearanceOverrideRules._cached || (getAppearanceOverrideRules._cached = {
+        hairStyleExactRe: /^(?:(?:absurdly |very )?(?:short|medium|long)|shoulder[- ]length|waist[- ]length|floor[- ]length|chin[- ]length|pixie cut|cropped|straight|wavy|curly|messy|fluffy|spiky|slicked[- ]back|wet|tousled|frizzy|voluminous|floating|flipped|drill|ringlets|loose|tied|low tied long|layered|flowing|sleek)\s+hair$|^hair\s+(?:down|bun|buns|rings|flaps)$|^(?:(?:high|low|side|short|long|braided|twin)\s+)?ponytail$|^(?:(?:low|short|high)\s+)?twintails$|^(?:(?:single|twin|french|side|crown|long|short|loose)\s+)?braids?$|^(?:(?:single|double|messy|high|low|braided)\s+)?(?:hair\s+)?bun$|^(?:topknot|chignon|half updo|updo|dreadlocks|afro|mullet|undercut|buzz cut|crew cut|bald|ringlets)$|^(?:(?:short|messy|long|french)\s+)?bob(?:\s+cut)?$|^(?:hime|wolf)\s+cut$/i,
+        hairBangsExactRe: /^(?:(?:blunt|swept|parted|side|choppy|crossed|asymmetrical|wispy|curtain|see-through|straight|thick)\s+)?bangs$|^no bangs$|^hair (?:between eyes|over one eye|over eyes)$|^(?:forehead|sidelocks|face framing hair)$/i,
+        hairModifiers: new Set([
+            'absurdly', 'very', 'shoulder-length', 'shoulder', 'waist-length', 'waist',
+            'floor-length', 'floor', 'chin-length', 'chin', 'length', 'long', 'medium',
+            'short', 'straight', 'wavy', 'curly', 'messy', 'fluffy', 'spiky', 'slicked',
+            'slicked-back', 'back', 'tousled', 'frizzy', 'voluminous', 'layered',
+            'flowing', 'sleek', 'braided', 'silky', 'glossy', 'loose', 'tied', 'wet',
+            'flipped', 'cropped',
+        ]),
+        hairPreserveSpecialRe: /^(?:multicolored|two-tone|gradient|streaked|ombre|split-color|colored inner)\s+hair$/i,
+        makeupConflictRe: /^(?:(?:no|natural|light|heavy|gothic|glam|soft|colorful|bold|subtle|editorial|party|dark)\s+)?makeup$|^(?:smoky|smokey)\s+eyes?$|^(?:[\w-]+\s+){0,2}eyeshadow$|^(?:[\w-]+\s+){0,2}eyeliner$|^(?:kohl|mascara)$|^(?:[\w-]+\s+){0,2}(?:lipstick|lip gloss|lip tint)$|^(?:glossy|matte|tinted|red|pink|nude|dark|black|burgundy|berry|coral|peach|rose|plum|brown|crimson|wine|cherry)\s+lips$|^(?:rouge|highlighter|glitter makeup|face gems|rhinestones)$|^(?:soft|rosy|pink|peach|bright|subtle|cosmetic|light|heavy)\s+blush$/i,
+    });
+}
+
+function stripHairStyleFromTag(tag, overrideHasBangs = false) {
+    const clean = String(tag || '').trim();
+    if (!clean) return '';
+    const rules = getAppearanceOverrideRules();
+    const weightMatch = clean.match(/^(-?\d+(?:\.\d+)?)::\s*([\s\S]*?)\s*::$/);
+    if (weightMatch) {
+        const inner = weightMatch[2].split(',').map(part => stripHairStyleFromTag(part, overrideHasBangs)).filter(Boolean);
+        return inner.length ? `${weightMatch[1]}::${inner.join(', ')}::` : '';
+    }
+    const lower = clean.toLowerCase().replace(/\s+/g, ' ');
+    if (rules.hairPreserveSpecialRe.test(lower)) return clean;
+    if (rules.hairStyleExactRe.test(lower)) return '';
+    if (overrideHasBangs && rules.hairBangsExactRe.test(lower)) return '';
+    if (/\bhair$/i.test(lower)) {
+        const words = lower.split(' ');
+        const tail = words.pop();
+        const remaining = [];
+        let stripping = true;
+        for (const word of words) {
+            if (stripping && rules.hairModifiers.has(word)) continue;
+            stripping = false;
+            remaining.push(word);
+        }
+        if (words.length > 0 && remaining.length === 0) return '';
+        if (remaining.length > 0 && remaining.length < words.length) {
+            return `${remaining.join(' ')} ${tail}`;
+        }
+    }
+    return clean;
+}
+
+function stripMakeupFromTag(tag) {
+    const clean = String(tag || '').trim();
+    if (!clean) return '';
+    const weightMatch = clean.match(/^(-?\d+(?:\.\d+)?)::\s*([\s\S]*?)\s*::$/);
+    if (weightMatch) {
+        const inner = weightMatch[2].split(',').map(stripMakeupFromTag).filter(Boolean);
+        return inner.length ? `${weightMatch[1]}::${inner.join(', ')}::` : '';
+    }
+    const lower = clean.toLowerCase().replace(/\s+/g, ' ');
+    return getAppearanceOverrideRules().makeupConflictRe.test(lower) ? '' : clean;
+}
+
+function isMakeupConflictTag(tag) {
+    const clean = String(tag || '').trim().replace(/^-?\d+(?:\.\d+)?::\s*|\s*::$/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return Boolean(clean) && getAppearanceOverrideRules().makeupConflictRe.test(clean);
+}
+
+function normalizedNovelAITagKey(tag) {
+    return String(tag || '').trim().replace(/^-?\d+(?:\.\d+)?::\s*|\s*::$/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function applyAppearanceOverrides(baseAppearance, { hairstyle = '', makeup = '', format = 'novelai' } = {}) {
+    const base = String(baseAppearance || '').trim();
+    const hair = String(hairstyle || '').trim();
+    const make = String(makeup || '').trim();
+    if (!hair && !make) return base;
+
+    const isTags = format === 'novelai' || (base ? looksLikeTagList(base) : looksLikeTagList(hair || make));
+    if (isTags) {
+        let baseTokens = splitNovelAITagsPreservingWeights(base);
+        if (hair) {
+            const overrideHasBangs = /\b(?:bangs|forehead|pulled back|slicked back|bob cut|hime cut|hair over|sidelocks|face framing)\b/i.test(hair);
+            baseTokens = baseTokens.map(tok => stripHairStyleFromTag(tok, overrideHasBangs)).filter(Boolean);
+        }
+        if (make) {
+            baseTokens = baseTokens.map(stripMakeupFromTag).filter(Boolean);
+        }
+        const incomingTokens = [
+            ...(hair ? splitNovelAITagsPreservingWeights(hair) : []),
+            ...(make ? splitNovelAITagsPreservingWeights(make) : []),
+        ];
+        const out = [];
+        const seen = new Set();
+        for (const tok of [...baseTokens, ...incomingTokens]) {
+            const key = normalizedNovelAITagKey(tok);
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            out.push(tok);
+        }
+        return out.join(', ');
+    }
+
+    const parts = [];
+    if (base) parts.push(base);
+    if (hair) parts.push(`[Hairstyle override — keep natural hair color, face and eyes unchanged, replace only hair styling/cut/length: ${hair}]`);
+    if (make) parts.push(`[Makeup override — keep eye color, face shape, skin tone and facial identity unchanged, apply only makeup: ${make}]`);
+    return parts.join(' ');
+}
+
 /** «Текст · Banana | Теги · NovelAI» switch; a dot marks the format that already has a description. */
 function descFormatSwitchHtml(format, pair = null) {
     const button = (value, label) => `<button type="button" class="iig-desc-switch-btn${format === value ? ' is-active' : ''}" data-format="${value}" aria-pressed="${format === value}">${label}${String(pair?.[value] || '').trim() ? '<span class="iig-desc-switch-dot" title="Есть описание" aria-label="есть описание"></span>' : ''}</button>`;
@@ -2560,20 +3446,34 @@ function getVisionPrompt(kind, settings = getSettings(), format = getVisionDescF
 }
 
 /** NovelAI tags come back as one clean comma-separated line (no "Tags:" label, numbering, line breaks or final dot). */
-function cleanVisionAnswer(text, settings = getSettings(), format = getVisionDescFormat(settings)) {
+function cleanVisionAnswer(text, settings = getSettings(), format = getVisionDescFormat(settings), kind = '') {
     const answer = String(text || '')
         .replace(/<(think|thinking|thought)>[\s\S]*?<\/\1>/gi, '')
         .trim();
     if (format !== 'novelai') return answer;
     const textureTagPattern = /\b(?:fabric|cloth|knit|knitted|woven|surface|detailed|realistic)?\s*textures?\b|\btextured\b/i;
+    const materialStripPattern = /\b(?:faux\s+fur|fur\s+trim|cotton|woolen|wool|silken|silk|satin|velvet|denim|knitted|knit|ribbed|linen|tweed|suede|nylon|mesh|woven|fleece|cashmere|polyester)\b/gi;
+    const hairColorTagPattern = /^(?:(?:light|dark|pastel|bright|pale|deep|ash|strawberry|platinum|golden|honey|sandy|raven|jet|copper|auburn|chestnut|mahogany)\s+)?(?:black|blonde|blond|brown|brunette|red|ginger|auburn|pink|blue|white|silver|grey|gray|purple|violet|green|orange|golden|lavender|lilac)\s+hair$|^(?:multicolored|two-tone|gradient|streaked|ombre|split-color|colored inner)\s+hair$/i;
+    const makeupForbiddenPattern = /^(?:(?:light|dark|pale|bright|deep)\s+)?(?:blue|green|brown|red|yellow|amber|hazel|grey|gray|purple|violet|pink|black|white|aqua|cyan|orange|golden)\s+eyes?$|^heterochromia$|\bhair\b|\b(?:pale|dark|fair|tanned|olive|porcelain)\s+skin$|^tan$|\b(?:freckles|scar|mole)\b/i;
     return answer
         .replace(/```[a-z]*|```/gi, '')
-        .replace(/^\s*(?:tags?|outfit|hairstyle|appearance)\s*:\s*/i, '')
+        .replace(/^\s*(?:tags?|outfit|hairstyle|makeup|accessory|accessories|appearance)\s*:\s*/i, '')
         .split(/\n+/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean).join(', ')
         .split(',')
         // NovelAI style: lowercase, spaces instead of Danbooru underscores ("pleated_skirt" → "pleated skirt"), no duplicates or texture tags.
-        .map(tag => tag.trim().replace(/[.;]+$/, '').replace(/(\p{L})_(?=\p{L})/gu, '$1 ').replace(/\s+/g, ' ').toLowerCase())
-        .filter((tag, index, all) => tag && !textureTagPattern.test(tag) && all.indexOf(tag) === index)
+        .map(tag => {
+            let clean = tag.trim().replace(/[.;]+$/, '').replace(/(\p{L})_(?=\p{L})/gu, '$1 ').replace(/\s+/g, ' ').toLowerCase();
+            if ((kind === 'outfit' || kind === 'accessory') && clean && !textureTagPattern.test(clean)) {
+                clean = clean.replace(materialStripPattern, '').replace(/\s+/g, ' ').trim();
+            }
+            return clean;
+        })
+        .filter((tag, index, all) => {
+            if (!tag || textureTagPattern.test(tag)) return false;
+            if (kind === 'hairstyle' && hairColorTagPattern.test(tag)) return false;
+            if (kind === 'makeup' && makeupForbiddenPattern.test(tag)) return false;
+            return all.indexOf(tag) === index;
+        })
         .join(', ');
 }
 
@@ -2670,7 +3570,7 @@ async function describeAppearance({ image = '', cardText = '', format = getProfi
             : '\n\nThere is no picture: take the physical appearance only from the character text below (hair, eyes, skin, height, body, scars, tattoos, ears, horns and similar permanent traits). Ignore personality, backstory, clothing and everything that is not physical appearance.';
         instruction += `\n<character_text>\n${card}\n</character_text>`;
     }
-    if (image) return await generateVisionDescriptionFromImage(image, instruction, format);
+    if (image) return await generateVisionDescriptionFromImage(image, instruction, format, 'appearance');
 
     const endpoint = settings.wardrobeDescEndpoint || settings.endpoint;
     const apiKey = settings.wardrobeDescApiKey || settings.apiKey;
@@ -2683,50 +3583,35 @@ async function describeAppearance({ image = '', cardText = '', format = getProfi
     });
     if (!response.ok) throw new Error(`API ошибка (${response.status}): ${(await response.text().catch(() => '?')).slice(0, 300)}`);
     const result = await response.json();
-    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Описание внешности'), settings, format);
+    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Описание внешности'), settings, format, 'appearance');
     if (!description) throw new Error('Модель вернула пустой ответ');
     return description;
 }
 
-async function generateHairstyleDescription(itemId) {
+async function requestVisionDescriptionForItem(item, kind, label) {
     const settings = getSettings();
-    const item = settings.hairstyleItems?.find(i => i.id === itemId);
     await ensureItemImageLoaded(item);
     if (!item?.imageData) throw new Error(item?.imageFile ? 'Файл картинки не найден' : 'Нет данных изображения');
-
-    const endpoint = settings.wardrobeDescEndpoint || settings.endpoint;
-    const apiKey = settings.wardrobeDescApiKey || settings.apiKey;
-    const model = settings.wardrobeDescModel;
-    if (!endpoint) throw new Error('Не настроен эндпоинт для генерации описаний');
-    if (!apiKey) throw new Error('Не настроен API ключ');
-    if (!model) throw new Error('Не выбрана модель для описаний');
-
-    const promptText = getVisionPrompt('hairstyle', settings);
-
-    const response = await fetch(buildOpenAIUrl(endpoint, 'chat/completions'), {
-        method: 'POST',
-        headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-            model,
-            max_tokens: 2048,
-            temperature: 0.3,
-            messages: [{
-                role: 'user',
-                content: [
-                    { type: 'image_url', image_url: { url: `data:image/png;base64,${item.imageData}` } },
-                    { type: 'text', text: promptText }
-                ]
-            }],
-        })
-    });
-
-    if (!response.ok) throw new Error(`API ошибка (${response.status}): ${await response.text().catch(() => '?')}`);
-    const result = await response.json();
-    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Описание причёски'), settings);
-    if (!description) throw new Error('Модель вернула пустой ответ');
-
-    iigLog('INFO', `Generated hairstyle description for "${item.name}": ${description.substring(0, 100)}...`);
+    const format = getVisionDescFormat(settings);
+    const promptText = getVisionPrompt(kind, settings, format);
+    const description = await generateVisionDescriptionFromImage(item.imageData, promptText, format, kind);
+    iigLog('INFO', `Generated ${label} description for "${item.name}": ${description.substring(0, 100)}...`);
     return description;
+}
+
+async function generateHairstyleDescription(itemId) {
+    const item = getSettings().hairstyleItems?.find(i => i.id === itemId);
+    return await requestVisionDescriptionForItem(item, 'hairstyle', 'hairstyle');
+}
+
+async function generateMakeupDescription(itemId) {
+    const item = getSettings().makeupItems?.find(i => i.id === itemId);
+    return await requestVisionDescriptionForItem(item, 'makeup', 'makeup');
+}
+
+async function generateAccessoryDescription(itemId) {
+    const item = getSettings().accessoryItems?.find(i => i.id === itemId);
+    return await requestVisionDescriptionForItem(item, 'accessory', 'accessory');
 }
 
 // Wardrobe targets: 'char', 'user' or 'rpg:<rpgCharacterId>' (RPG characters of the current bot).
@@ -2797,44 +3682,8 @@ function updateWardrobeItemDescription(itemId, description, format = getVisionDe
 }
 
 async function generateWardrobeDescription(itemId) {
-    const settings = getSettings();
-    const item = settings.wardrobeItems.find(i => i.id === itemId);
-    await ensureItemImageLoaded(item);
-    if (!item?.imageData) throw new Error(item?.imageFile ? 'Файл картинки не найден' : 'Нет данных изображения');
-
-    const endpoint = settings.wardrobeDescEndpoint || settings.endpoint;
-    const apiKey = settings.wardrobeDescApiKey || settings.apiKey;
-    const model = settings.wardrobeDescModel;
-    if (!endpoint) throw new Error('Не настроен эндпоинт для генерации описаний');
-    if (!apiKey) throw new Error('Не настроен API ключ');
-    if (!model) throw new Error('Не выбрана модель для описаний');
-
-    const promptText = getVisionPrompt('outfit', settings);
-
-    const response = await fetch(buildOpenAIUrl(endpoint, 'chat/completions'), {
-        method: 'POST',
-        headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
-        body: JSON.stringify({
-            model,
-            max_tokens: 2048,
-            temperature: 0.3,
-            messages: [{
-                role: 'user',
-                content: [
-                    { type: 'image_url', image_url: { url: `data:image/png;base64,${item.imageData}` } },
-                    { type: 'text', text: promptText }
-                ]
-            }],
-        })
-    });
-
-    if (!response.ok) throw new Error(`API ошибка (${response.status}): ${await response.text().catch(() => '?')}`);
-    const result = await response.json();
-    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Описание причёски'), settings);
-    if (!description) throw new Error('Модель вернула пустой ответ');
-
-    iigLog('INFO', `Generated wardrobe description for "${item.name}": ${description.substring(0, 100)}...`);
-    return description;
+    const item = getSettings().wardrobeItems?.find(i => i.id === itemId);
+    return await requestVisionDescriptionForItem(item, 'outfit', 'wardrobe');
 }
 
 function ensureNpcDefaults(npc) {
@@ -2850,7 +3699,7 @@ function ensureNpcDefaults(npc) {
     }
 }
 
-async function generateVisionDescriptionFromImage(imageData, promptText, format = getVisionDescFormat()) {
+async function generateVisionDescriptionFromImage(imageData, promptText, format = getVisionDescFormat(), kind = '') {
     const settings = getSettings();
     if (!imageData) throw new Error('Нет данных изображения');
 
@@ -2884,7 +3733,7 @@ async function generateVisionDescriptionFromImage(imageData, promptText, format 
     }
 
     const result = await response.json();
-    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Vision-описание'), settings, format);
+    const description = cleanVisionAnswer(extractChatCompletionText(result, 'Vision-описание'), settings, format, kind);
     if (!description) throw new Error('Модель вернула пустой ответ');
     return description;
 }
@@ -2897,7 +3746,7 @@ async function generateNpcAppearanceDescription(npcIndex) {
     const format = getNpcDescFormat(settings);
     const promptText = getVisionPrompt('appearance', settings, format);
 
-    const description = await generateVisionDescriptionFromImage(npc.imageData, promptText, format);
+    const description = await generateVisionDescriptionFromImage(npc.imageData, promptText, format, 'appearance');
     iigLog('INFO', `Generated NPC appearance for "${npc.name}": ${description.substring(0, 100)}...`);
     return description;
 }
@@ -2974,7 +3823,7 @@ async function generateNpcOutfitDescription(npcIndex, outfitId) {
 
     const format = getNpcDescFormat(settings);
     const promptText = getVisionPrompt('outfit', settings, format);
-    const description = await generateVisionDescriptionFromImage(outfit.imageData, promptText, format);
+    const description = await generateVisionDescriptionFromImage(outfit.imageData, promptText, format, 'outfit');
 
     iigLog('INFO', `Generated NPC outfit for "${npc.name}" / "${outfit.name}": ${description.substring(0, 100)}...`);
     return description;
@@ -3367,9 +4216,12 @@ function renderPresetSelect() {
 // ============================================================
 
 const FULL_PRESET_EXCLUDED_KEYS = new Set([
-    // Wardrobe & hairstyles (items and which outfit is worn)
+    // Wardrobe, hairstyles, makeup & accessories (items and which item is worn)
     'wardrobeItems', 'activeWardrobeChar', 'activeWardrobeUser', 'activeWardrobeRpg',
     'hairstyleItems', 'activeHairstyleChar', 'activeHairstyleUser',
+    'makeupItems', 'activeMakeupChar', 'activeMakeupUser',
+    'accessoryItems', 'activeAccessoriesChar', 'activeAccessoriesUser',
+    'starterCosmeticsSeeded',
     // Per-character data
     'characterProfiles', 'characterReferenceLibrary', '_characterProfilesMigrated',
     'characterLibrarySelectedKind', 'characterLibrarySelectedKey', 'npcReferences',
@@ -3379,7 +4231,7 @@ const FULL_PRESET_EXCLUDED_KEYS = new Set([
     // Preset storage itself and pure UI state
     'apiPresets', 'fullPresets', 'activeFullPresetId', 'collapsedSections',
     'settingsUiState', 'wardrobeSort', 'wardrobeDockCollapsed', 'wardrobeTagsVisible', 'promptAppearanceOpen',
-    'recentModels',
+    'recentModels', 'promptGenModelTemperatures',
 ]);
 
 function getFullPresetKeys() {
@@ -3596,7 +4448,19 @@ const FAQ_HINTS = Object.freeze({
         _section: 'Одежда юзера. Для RPG-персонажей наряды добавляются кнопкой «+» прямо в гардеробе, на их вкладке.',
     },
     hairstyle_mode: {
-        _section: 'Что отправлять в генерацию для причёсок: картинку с текстом, только текст или ничего.',
+        _section: 'Что отправлять в генерацию для причёсок, макияжа и аксессуаров: картинку с текстом, только текст или ничего.',
+    },
+    makeup_char: {
+        _section: 'Макияж персонажа: заменяет макияж в базовом описании внешности, не трогая цвет глаз и черты лица.',
+    },
+    makeup_user: {
+        _section: 'Макияж юзера: можно выбрать готовый набор или добавить свой текстом / фото.',
+    },
+    accessory_char: {
+        _section: 'Аксессуары персонажа: можно выбрать сразу несколько (очки, чокер, серьги и т.д.).',
+    },
+    accessory_user: {
+        _section: 'Аксессуары юзера: можно надеть несколько аксессуаров одновременно.',
     },
     npc: {
         _section: 'Дополнительные персонажи (NPC). Если их имя упомянуто в промпте, система отправит их лица как референсы.',
@@ -3727,7 +4591,9 @@ const SETTINGS_TABS = Object.freeze([
     ] },
     { id: 'wardrobe', label: 'Гардероб', icon: 'fa-shirt', subs: [
         { id: 'outfits', label: 'Наряды', icon: 'fa-shirt', byTarget: { char: 'wardrobe_char', user: 'wardrobe_user' } },
+        { id: 'accessories', label: 'Аксессуары', icon: 'fa-gem', byTarget: { char: 'accessory_char', user: 'accessory_user' } },
         { id: 'hair', label: 'Причёски', icon: 'fa-scissors', byTarget: { char: 'hairstyle_char', user: 'hairstyle_user' } },
+        { id: 'makeup', label: 'Макияж', icon: 'fa-paintbrush', byTarget: { char: 'makeup_char', user: 'makeup_user' } },
         { id: 'send', label: 'Отправка', icon: 'fa-paper-plane', sections: ['wardrobe_inject', 'hairstyle_mode'] },
         { id: 'vision', label: 'Описание по фото', icon: 'fa-eye', sections: ['vision'] },
     ] },
@@ -4200,13 +5066,37 @@ async function collectReferenceImages(prompt) {
     const includeUser = Boolean(userName) && (userAlways || (settings.autoDetectNames && userMentioned));
     iigLog('INFO', `In scene: char "${charName}" ${includeChar ? 'yes' : 'no'} (mentioned: ${charMentioned}), user "${userName}" ${includeUser ? 'yes' : 'no'} (mentioned: ${userMentioned})`);
 
-    if (includeChar) textDirectives.push(...characterLibrary.descriptions);
-    if (includeUser) textDirectives.push(...userLibrary.descriptions);
+    const apiDescFormat = imageApiDescFormat(settings);
+    const mergedAppearanceFlags = { char: { hair: false, makeup: false }, user: { hair: false, makeup: false } };
+    const pushProfileAppearance = (libResult, target) => {
+        const rawDescriptions = [...(libResult?.descriptions || [])];
+        const baseApp = String(libResult?.appearance || '').trim();
+        const hairItem = typeof getActiveHairstyleItem === 'function' ? getActiveHairstyleItem(target) : null;
+        const makeupItem = typeof getActiveMakeupItem === 'function' ? getActiveMakeupItem(target, settings) : null;
+        const hairDesc = hairItem && (settings.hairstyleSendMode || 'both') !== 'none' ? getItemDescription(hairItem, apiDescFormat) : '';
+        const makeupDesc = makeupItem && (settings.makeupSendMode || 'both') !== 'none' ? getItemDescription(makeupItem, apiDescFormat) : '';
+        if (baseApp && (hairDesc || makeupDesc) && typeof applyAppearanceOverrides === 'function') {
+            const merged = applyAppearanceOverrides(baseApp, { hairstyle: hairDesc, makeup: makeupDesc, format: apiDescFormat });
+            if (hairDesc) mergedAppearanceFlags[target].hair = true;
+            if (makeupDesc) mergedAppearanceFlags[target].makeup = true;
+            for (const directive of rawDescriptions) {
+                const updated = directive.replace(baseApp, merged);
+                textDirectives.push(updated);
+                appearanceDirectives.add(updated);
+            }
+            return;
+        }
+        textDirectives.push(...rawDescriptions);
+        for (const directive of rawDescriptions) appearanceDirectives.add(directive);
+    };
+
+    const appearanceDirectives = new Set();
+    if (includeChar) pushProfileAppearance(characterLibrary, 'char');
+    if (includeUser) pushProfileAppearance(userLibrary, 'user');
 
     // People in the picture with their own appearance text — NovelAI puts each of them into a separate character prompt.
     // appearanceDirectives marks the generic "[... APPEARANCE]" lines so NovelAI can drop them in favour of `people`.
     const people = [];
-    const appearanceDirectives = new Set([...characterLibrary.descriptions, ...userLibrary.descriptions]);
     if (includeChar) people.push({ name: charName, names: [charName, ...charExtraNames, ...characterLibrary.names], appearance: characterLibrary.appearance || '' });
     if (includeUser) people.push({ name: userName, names: [userName, ...userExtraNames, ...userLibrary.names], appearance: userLibrary.appearance || '' });
 
@@ -4275,25 +5165,29 @@ async function collectReferenceImages(prompt) {
                 iigLog('INFO', `Face ref: NPC "${npc.name}" added (${Math.round(npc.imageData.length / 1024)}KB)`);
             }
 
-            if (npc.appearance) {
-                const directive = `[CHARACTER APPEARANCE for "${npc.name}"]: ${npc.appearance}`;
+            const npcAppearance = (npc.appearances && typeof pickDescription === 'function')
+                ? pickDescription(descriptionPair(npc.appearances, npc.appearance), apiDescFormat)
+                : (npc.appearance || '');
+            if (npcAppearance) {
+                const directive = `[CHARACTER APPEARANCE for "${npc.name}"]: ${npcAppearance}`;
                 textDirectives.push(directive);
                 appearanceDirectives.add(directive);
             }
-            people.push({ name: npc.name, names: [npc.name, ...getNpcAliases(npc)], appearance: npc.appearance || '' });
+            people.push({ name: npc.name, names: [npc.name, ...getNpcAliases(npc)], appearance: npcAppearance });
 
             const activeNpcOutfit = getActiveNpcOutfit(npc);
+            const npcOutfitDesc = activeNpcOutfit ? getItemDescription(activeNpcOutfit, apiDescFormat) : '';
             if (activeNpcOutfit?.imageData) {
                 clothingRefs.push({
                     data: activeNpcOutfit.imageData,
                     mimeType: detectMimeType(activeNpcOutfit.imageData),
                     name: npc.name,
                     outfitName: activeNpcOutfit.name,
-                    description: activeNpcOutfit.description || '',
+                    description: npcOutfitDesc,
                     type: 'clothing'
                 });
-            } else if (activeNpcOutfit?.description) {
-                addPersonDirective(npc.name, activeNpcOutfit.description, `[CLOTHING INSTRUCTION for "${npc.name}"]: ${npc.name} is wearing: ${activeNpcOutfit.description}`);
+            } else if (npcOutfitDesc) {
+                addPersonDirective(npc.name, npcOutfitDesc, `[CLOTHING INSTRUCTION for "${npc.name}"]: ${npc.name} is wearing: ${npcOutfitDesc}`);
             } else if (npc.outfit) {
                 addPersonDirective(npc.name, npc.outfit, `[CLOTHING INSTRUCTION for "${npc.name}"]: ${npc.name} is wearing: ${npc.outfit}`);
             }
@@ -4305,7 +5199,6 @@ async function collectReferenceImages(prompt) {
     const textOnlyProvider = ['novelai', 'novelai-direct'].includes(settings.apiType);
     const wardrobeMode = settings.wardrobeSendMode || 'both';
     // Tags for NovelAI, text for the other APIs (the other one when that one is empty).
-    const apiDescFormat = imageApiDescFormat(settings);
     const pushOutfit = (name, outfit) => {
         if (!outfit || wardrobeMode === 'none') return;
         const outfitDescription = getItemDescription(outfit, apiDescFormat);
@@ -4333,7 +5226,11 @@ async function collectReferenceImages(prompt) {
         if (hairstyle && hairMode !== 'none') {
             const hairDescription = getItemDescription(hairstyle, apiDescFormat);
             if (hairDescription) {
-                addPersonDirective(name, hairDescription, `[HAIRSTYLE INSTRUCTION for "${name}"]: ${hairDescription}`, 'hairstyle');
+                if (mergedAppearanceFlags[target].hair) {
+                    personTags.push({ charName: name, description: hairDescription, kind: 'hairstyle' });
+                } else {
+                    addPersonDirective(name, hairDescription, `[HAIRSTYLE INSTRUCTION for "${name}"]: ${hairDescription}`, 'hairstyle');
+                }
             }
             if (hairstyle.imageData && hairMode === 'both' && !textOnlyProvider) {
                 clothingRefs.push({
@@ -4344,6 +5241,46 @@ async function collectReferenceImages(prompt) {
                 warnings.push(`Причёска "${hairstyle.name}" для ${name} не отправлена: добавьте текстовое описание.`);
             }
         }
+
+        const makeup = typeof getActiveMakeupItem === 'function' ? getActiveMakeupItem(target, settings) : null;
+        const makeupMode = settings.makeupSendMode || 'both';
+        if (makeup && makeupMode !== 'none') {
+            const makeupDescription = getItemDescription(makeup, apiDescFormat);
+            if (makeupDescription) {
+                if (mergedAppearanceFlags[target].makeup) {
+                    personTags.push({ charName: name, description: makeupDescription, kind: 'makeup' });
+                } else {
+                    addPersonDirective(name, makeupDescription, `[MAKEUP INSTRUCTION for "${name}"]: ${makeupDescription}`, 'makeup');
+                }
+            }
+            if (makeup.imageData && makeupMode === 'both' && !textOnlyProvider) {
+                clothingRefs.push({
+                    data: makeup.imageData, mimeType: detectMimeType(makeup.imageData),
+                    name, outfitName: makeup.name, description: `Makeup for ${name}: ${makeupDescription || makeup.name}`, type: 'makeup'
+                });
+            } else if (!makeupDescription) {
+                warnings.push(`Макияж "${makeup.name}" для ${name} не отправлен: добавьте текстовое описание.`);
+            }
+        }
+
+        const accessories = typeof getActiveAccessoryItems === 'function' ? getActiveAccessoryItems(target, settings) : [];
+        const accMode = settings.accessorySendMode || 'both';
+        if (accessories.length > 0 && accMode !== 'none') {
+            for (const acc of accessories) {
+                const accDescription = getItemDescription(acc, apiDescFormat);
+                if (accDescription) {
+                    addPersonDirective(name, accDescription, `[ACCESSORY for "${name}"]: ${accDescription}`, 'accessory');
+                }
+                if (acc.imageData && accMode === 'both' && !textOnlyProvider) {
+                    clothingRefs.push({
+                        data: acc.imageData, mimeType: detectMimeType(acc.imageData),
+                        name, outfitName: acc.name, description: `Accessory for ${name}: ${accDescription || acc.name}`, type: 'accessory'
+                    });
+                } else if (!accDescription) {
+                    warnings.push(`Аксессуар "${acc.name}" для ${name} не отправлен: добавьте текстовое описание.`);
+                }
+            }
+        }
     }
 
     // Both NovelAI routes are text-only. Do not drop outfit
@@ -4351,11 +5288,11 @@ async function collectReferenceImages(prompt) {
     if (['novelai', 'novelai-direct'].includes(settings.apiType)) {
         return {
             imageRefs: [],
-            textOnlyClothing: [...textOnlyClothing, ...clothingRefs.filter(ref => ref.description && ref.type !== 'hairstyle').map(ref => ({
+            textOnlyClothing: [...textOnlyClothing, ...clothingRefs.filter(ref => ref.description && ref.type === 'clothing').map(ref => ({
                 charName: ref.name,
                 description: ref.description,
             }))],
-            // Appearance, outfits and hairstyles go per person (`people`, `textOnlyClothing`, `personTags`).
+            // Appearance, outfits, hairstyles, makeup and accessories go per person (`people`, `textOnlyClothing`, `personTags`).
             textDirectives: textDirectives.filter(directive => !appearanceDirectives.has(directive) && !personDirectives.has(directive)),
             personTags,
             people,
@@ -4381,7 +5318,7 @@ async function collectReferenceImages(prompt) {
 
     // Process text-only clothing
     for (const c of clothingAsTextOnly) {
-        if (c.type === 'hairstyle') continue; // Its description is already in textDirectives.
+        if (c.type === 'hairstyle' || c.type === 'makeup' || c.type === 'accessory') continue; // Already in textDirectives.
         if (c.description) {
             textOnlyClothing.push({
                 charName: c.name,
@@ -4876,7 +5813,9 @@ function novelAICenterFor(caption) {
 function buildNovelAICaptions(prompt, refData = {}) {
     const people = Array.isArray(refData.people) ? refData.people : [];
     const outfits = new Map();
-    const extras = new Map();
+    const hairByPerson = new Map();
+    const makeupByPerson = new Map();
+    const accessoryByPerson = new Map();
     const add = (map, name, description) => {
         const text = String(description || '').trim();
         if (!text) return;
@@ -4885,14 +5824,27 @@ function buildNovelAICaptions(prompt, refData = {}) {
     };
     for (const clothing of (refData.textOnlyClothing || [])) add(outfits, clothing.charName, clothing.description);
     for (const ref of (refData.imageRefs || [])) if (ref.type === 'clothing') add(outfits, ref.name, ref.description);
-    for (const tag of (refData.personTags || [])) add(tag.kind === 'hairstyle' ? extras : outfits, tag.charName, tag.description);
+    for (const tag of (refData.personTags || [])) {
+        if (tag.kind === 'hairstyle') add(hairByPerson, tag.charName, tag.description);
+        else if (tag.kind === 'makeup') add(makeupByPerson, tag.charName, tag.description);
+        else if (tag.kind === 'accessory') add(accessoryByPerson, tag.charName, tag.description);
+        else add(outfits, tag.charName, tag.description);
+    }
 
     const keyOf = person => String(person.name || '').trim().toLowerCase();
-    const tagsFor = (person, segment = '') => [
-        String(person.appearance || '').trim(),
-        ...(extras.get(keyOf(person)) || []),
-        ...(NOVELAI_GARMENT_PATTERN.test(segment) ? [] : (outfits.get(keyOf(person)) || [])),
-    ].filter(Boolean);
+    const tagsFor = (person, segment = '') => {
+        const key = keyOf(person);
+        const hairOverride = (hairByPerson.get(key) || []).join(', ');
+        const makeupOverride = (makeupByPerson.get(key) || []).join(', ');
+        const mergedAppearance = typeof applyAppearanceOverrides === 'function'
+            ? applyAppearanceOverrides(person.appearance || '', { hairstyle: hairOverride, makeup: makeupOverride, format: 'novelai' })
+            : [String(person.appearance || '').trim(), hairOverride, makeupOverride].filter(Boolean).join(', ');
+        return [
+            mergedAppearance,
+            ...(accessoryByPerson.get(key) || []),
+            ...(NOVELAI_GARMENT_PATTERN.test(segment) ? [] : (outfits.get(key) || [])),
+        ].filter(Boolean);
+    };
     const handled = new Set();
 
     const segments = String(prompt || '').split('|').map(part => part.trim()).filter(Boolean);
@@ -4929,8 +5881,10 @@ function buildNovelAICaptions(prompt, refData = {}) {
         if (characters.length < NOVELAI_MAX_CHARACTERS) characters.push([person.name, ...tags].filter(Boolean).join(', '));
         else base.push(...tags);
     }
-    // Outfits/hairstyles of people without an appearance entry (e.g. only a wardrobe item) are not lost either.
-    for (const map of [outfits, extras]) for (const [key, list] of map) if (!handled.has(key)) base.push(...list);
+    // Outfits/hairstyles/makeup/accessories of people without an appearance entry (e.g. only a wardrobe item) are not lost either.
+    for (const map of [hairByPerson, makeupByPerson, accessoryByPerson, outfits]) {
+        for (const [key, list] of map) if (!handled.has(key)) base.push(...list);
+    }
     base.push(segments[0] || '', ...overflow);
     return { base: base.filter(Boolean), characters };
 }
@@ -7774,7 +8728,7 @@ function buildReferenceCard({ item, isActive, onSelect, onDelete, rerender }) {
         img.alt = '';
         media.appendChild(img);
     } else {
-        media.innerHTML = '<i class="fa-solid fa-font" aria-hidden="true"></i>';
+        media.innerHTML = renderItemCardMedia(item, item?.cardVisual?.kind || 'outfit', true);
     }
     if (isActive) {
         const check = document.createElement('span');
@@ -7828,14 +8782,42 @@ function buildReferenceCard({ item, isActive, onSelect, onDelete, rerender }) {
 function bindReferenceUpload(kind, target) {
     const fileInput = document.getElementById(`iig_${kind}_${target}_file`);
     const nameInput = document.getElementById(`iig_${kind}_${target}_name`);
-    const render = () => kind === 'wardrobe' ? renderWardrobeGrid(target) : renderHairstyleGrid(target);
+    const render = () => {
+        if (kind === 'wardrobe') renderWardrobeGrid(target);
+        else if (kind === 'hairstyle') renderHairstyleGrid(target);
+        else renderCosmeticGrid(kind, target);
+        updateFloatingButtonBadge();
+    };
+    const defaultTextName = { wardrobe: 'Текстовый наряд', hairstyle: 'Своя причёска', makeup: 'Свой макияж', accessory: 'Свой аксессуар' };
+    const defaultImgName = { wardrobe: 'Outfit', hairstyle: 'Hairstyle', makeup: 'Makeup', accessory: 'Accessory' };
+    const addFn = (name, img, extra = {}) => {
+        if (kind === 'wardrobe') return addWardrobeItem(name, img, target, 'full', extra);
+        if (kind === 'hairstyle') return addHairstyleItem(name, img, target, extra);
+        if (kind === 'makeup') return addMakeupItem(name, img, target, extra);
+        return addAccessoryItem(name, img, target, extra);
+    };
+    const activateFn = item => {
+        if (kind === 'wardrobe') setActiveWardrobe(item.id, target);
+        else if (kind === 'hairstyle') setActiveHairstyle(item.id, target);
+        else if (kind === 'makeup') setActiveMakeup(item.id, target);
+        else toggleActiveAccessory(item.id, target);
+    };
     document.getElementById(`iig_${kind}_${target}_add`)?.addEventListener('click', () => fileInput?.click());
-    document.getElementById(`iig_${kind}_${target}_text`)?.addEventListener('click', () => {
-        const name = nameInput?.value?.trim() || 'Текстовый наряд';
-        const item = addWardrobeItem(name, null, target);
-        setActiveWardrobe(item.id, target);
+    document.getElementById(`iig_${kind}_${target}_text`)?.addEventListener('click', async () => {
+        const result = await openTextWardrobeItemDialog(kind, { defaultName: nameInput?.value?.trim() || '' });
+        if (!result) return;
+        const extra = { ...(result.cardVisual ? { cardVisual: result.cardVisual } : {}) };
+        const item = addFn(result.name || defaultTextName[kind] || 'Элемент', null, extra);
+        if (result.description) {
+            if (kind === 'wardrobe') updateWardrobeItemDescription(item.id, result.description);
+            else if (kind === 'hairstyle') updateHairstyleItemDescription(item.id, result.description);
+            else if (kind === 'makeup') updateMakeupItemDescription(item.id, result.description);
+            else updateAccessoryItemDescription(item.id, result.description);
+        }
+        activateFn(item);
         if (nameInput) nameInput.value = '';
         render();
+        renderQuickWardrobeList();
         saveSettings();
     });
     fileInput?.addEventListener('change', async () => {
@@ -7852,8 +8834,8 @@ function bindReferenceUpload(kind, target) {
                     if (edited === null) continue;
                     const resized = await resizeImageBase64(edited, 512);
                     const fileName = file.name.replace(/\.[^.]+$/, '').trim();
-                    const name = (single && nameInput?.value?.trim()) || fileName || (kind === 'wardrobe' ? 'Outfit' : 'Hairstyle');
-                    added.push(kind === 'wardrobe' ? addWardrobeItem(name, resized, target) : addHairstyleItem(name, resized, target));
+                    const name = (single && nameInput?.value?.trim()) || fileName || defaultImgName[kind] || 'Item';
+                    added.push(addFn(name, resized));
                 } catch (error) { toastr.error(`Не удалось добавить «${file.name}»: ${error.message}`); }
             }
             if (!added.length) return;
@@ -7932,20 +8914,20 @@ function renderWardrobeDescriptionPanel(target) {
             </select>
         </div>
         <textarea class="text_pole" rows="3" style="width:100%;font-size:13px;resize:vertical;"
-            placeholder="Введите описание одежды вручную или сгенерируйте через AI..."
+            placeholder="${hasItemImage(activeItem) ? 'Введите описание одежды вручную или сгенерируйте через AI...' : 'Введите описание одежды вручную...'}"
             data-wardrobe-id="${activeItem.id}">${escapeHtml(getItemDescription(activeItem, getVisionDescFormat(), false))}</textarea>
         <div style="display:flex;gap:6px;margin-top:4px;">
-            <div class="menu_button iig-ward-desc-generate" data-wardrobe-id="${activeItem.id}" style="flex:1;font-size:13px;">
+            ${hasItemImage(activeItem) ? `<div class="menu_button iig-ward-desc-generate" data-wardrobe-id="${activeItem.id}" style="flex:1;font-size:13px;">
                 <i class="fa-solid fa-robot"></i> Сгенерировать
-            </div>
-            <div class="menu_button iig-ward-desc-save" data-wardrobe-id="${activeItem.id}" style="font-size:13px;">
+            </div>` : ''}
+            <div class="menu_button iig-ward-desc-save" data-wardrobe-id="${activeItem.id}" style="flex:1;font-size:13px;">
                 <i class="fa-solid fa-floppy-disk"></i> Сохранить
             </div>
             <div class="menu_button iig-ward-desc-clear" data-wardrobe-id="${activeItem.id}" style="font-size:13px;">
                 <i class="fa-solid fa-eraser"></i>
             </div>
         </div>
-        <div id="iig_ward_desc_status_${target}" style="display:none;font-size:12px;margin-top:4px;"></div>
+        ${hasItemImage(activeItem) ? `<div id="iig_ward_desc_status_${target}" style="display:none;font-size:12px;margin-top:4px;"></div>` : ''}
     `;
 
     const textarea = panel.querySelector('textarea');
@@ -8075,20 +9057,20 @@ function renderHairstyleDescriptionPanel(target) {
             ${descFormatSwitchHtml(getVisionDescFormat(), ensureItemDescriptions(activeItem).descriptions)}
         </div>
         <textarea class="text_pole" rows="3" style="width:100%;font-size:13px;resize:vertical;"
-            placeholder="Введите описание причёски вручную или сгенерируйте через AI..."
+            placeholder="${hasItemImage(activeItem) ? 'Введите описание причёски вручную или сгенерируйте через AI...' : 'Введите описание причёски вручную...'}"
             data-hairstyle-id="${activeItem.id}">${escapeHtml(getItemDescription(activeItem, getVisionDescFormat(), false))}</textarea>
         <div style="display:flex;gap:6px;margin-top:4px;">
-            <div class="menu_button iig-hair-desc-generate" data-hairstyle-id="${activeItem.id}" style="flex:1;font-size:13px;">
+            ${hasItemImage(activeItem) ? `<div class="menu_button iig-hair-desc-generate" data-hairstyle-id="${activeItem.id}" style="flex:1;font-size:13px;">
                 <i class="fa-solid fa-robot"></i> Сгенерировать
-            </div>
-            <div class="menu_button iig-hair-desc-save" data-hairstyle-id="${activeItem.id}" style="font-size:13px;">
+            </div>` : ''}
+            <div class="menu_button iig-hair-desc-save" data-hairstyle-id="${activeItem.id}" style="flex:1;font-size:13px;">
                 <i class="fa-solid fa-floppy-disk"></i> Сохранить
             </div>
             <div class="menu_button iig-hair-desc-clear" data-hairstyle-id="${activeItem.id}" style="font-size:13px;">
                 <i class="fa-solid fa-eraser"></i>
             </div>
         </div>
-        <div id="iig_hair_desc_status_${target}" style="display:none;font-size:12px;margin-top:4px;"></div>
+        ${hasItemImage(activeItem) ? `<div id="iig_hair_desc_status_${target}" style="display:none;font-size:12px;margin-top:4px;"></div>` : ''}
     `;
 
     const textarea = panel.querySelector('textarea');
@@ -8132,6 +9114,154 @@ function renderHairstyleDescriptionPanel(target) {
             renderHairstyleGrid(target);
         } catch (error) {
             iigLog('ERROR', 'Failed to generate hairstyle description:', error);
+            if (statusEl) { statusEl.textContent = `Ошибка: ${error.message}`; statusEl.style.color = '#f88'; }
+            toastr.error(`Ошибка: ${error.message}`);
+        } finally {
+            btn.classList.remove('disabled');
+            btn.innerHTML = '<i class="fa-solid fa-robot"></i> Сгенерировать';
+            setTimeout(() => { if (statusEl) statusEl.style.display = 'none'; }, 5000);
+        }
+    });
+}
+
+// ============================================================
+// UI: MAKEUP & ACCESSORY GRIDS & DESCRIPTION PANELS
+// ============================================================
+
+const iigSettingsSelectedAccessory = { char: null, user: null };
+
+function renderCosmeticGrid(kind, target) {
+    const settings = getSettings();
+    const isMakeup = kind === 'makeup';
+    const container = document.getElementById(`iig_${kind}_${target}`);
+    if (!container) return;
+
+    const list = isMakeup ? (settings.makeupItems || []) : (settings.accessoryItems || []);
+    const items = list.filter(i => i.target === target);
+    const activeIds = new Set(isMakeup
+        ? [settings[target === 'char' ? 'activeMakeupChar' : 'activeMakeupUser']].filter(Boolean)
+        : (settings[target === 'char' ? 'activeAccessoriesChar' : 'activeAccessoriesUser'] || []));
+
+    if (items.length === 0) {
+        container.innerHTML = `<div style="color:#5a5252;font-size:13px;padding:8px 0;">Нет ${isMakeup ? 'макияжей' : 'аксессуаров'}. Нажмите + чтобы добавить.</div>`;
+        renderCosmeticDescriptionPanel(kind, target);
+        return;
+    }
+
+    container.innerHTML = '';
+    container.style.cssText = '';
+    container.classList.add('iig-ref-grid');
+
+    for (const item of items) {
+        container.appendChild(buildReferenceCard({
+            item,
+            isActive: activeIds.has(item.id),
+            onSelect: () => {
+                if (isMakeup) setActiveMakeup(item.id, target);
+                else if (toggleActiveAccessory(item.id, target)) iigSettingsSelectedAccessory[target] = item.id;
+                renderCosmeticGrid(kind, target);
+                updateFloatingButtonBadge();
+            },
+            onDelete: () => {
+                if (isMakeup) removeMakeupItem(item.id);
+                else removeAccessoryItem(item.id);
+                renderCosmeticGrid(kind, target);
+                updateFloatingButtonBadge();
+                toastr.info(isMakeup ? 'Макияж удалён' : 'Аксессуар удалён');
+            },
+            rerender: () => renderCosmeticGrid(kind, target),
+        }));
+    }
+
+    renderCosmeticDescriptionPanel(kind, target);
+}
+
+function renderCosmeticDescriptionPanel(kind, target) {
+    const isMakeup = kind === 'makeup';
+    const panelId = `iig_${kind}_desc_${target}`;
+    let panel = document.getElementById(panelId);
+
+    if (!panel) {
+        const grid = document.getElementById(`iig_${kind}_${target}`);
+        if (!grid) return;
+        panel = document.createElement('div');
+        panel.id = panelId;
+        grid.parentNode.insertBefore(panel, grid.nextSibling);
+    }
+
+    let activeItem = null;
+    if (isMakeup) {
+        activeItem = getActiveMakeupItem(target);
+    } else {
+        const activeList = getActiveAccessoryItems(target);
+        activeItem = activeList.find(i => i.id === iigSettingsSelectedAccessory[target]) || activeList[activeList.length - 1] || null;
+    }
+    if (!activeItem) {
+        panel.innerHTML = '';
+        panel.style.display = 'none';
+        return;
+    }
+
+    panel.style.display = 'block';
+    panel.style.cssText = 'margin:8px 0;padding:8px;border:1px solid rgba(255,182,193,0.15);border-radius:8px;background:rgba(255,182,193,0.03);';
+    const icon = isMakeup ? 'fa-paintbrush' : 'fa-gem';
+    const descPair = ensureItemDescriptions(activeItem).descriptions;
+    const activeChips = !isMakeup ? getActiveAccessoryItems(target) : [];
+    panel.innerHTML = `
+        ${activeChips.length > 1 ? `<div class="iig-active-chips">${activeChips.map(acc => `<button type="button" class="iig-wardrobe-tag${acc.id === activeItem.id ? ' is-active' : ''} iig-cosmetic-chip" data-id="${escapeHtml(acc.id)}">${escapeHtml(acc.name)}</button>`).join('')}</div>` : ''}
+        <div class="iig-desc-head" style="font-size:13px;color:#e8e0e0;margin-bottom:4px;">
+            <span><i class="fa-solid ${icon}" style="margin-right:4px;"></i> Описание: <b>${escapeHtml(activeItem.name)}</b></span>
+            ${descFormatSwitchHtml(getVisionDescFormat(), descPair)}
+        </div>
+        <textarea class="text_pole" rows="3" style="width:100%;font-size:13px;resize:vertical;"
+            placeholder="${isMakeup ? 'Теги или описание макияжа (без цвета глаз и кожи)...' : 'Теги или описание аксессуара (без текстур)...'}"
+            data-cosmetic-id="${escapeHtml(activeItem.id)}">${escapeHtml(getItemDescription(activeItem, getVisionDescFormat(), false))}</textarea>
+        <div style="display:flex;gap:6px;margin-top:4px;">
+            ${hasItemImage(activeItem) ? `<div class="menu_button iig-cosmetic-desc-generate" data-cosmetic-id="${escapeHtml(activeItem.id)}" style="flex:1;font-size:13px;"><i class="fa-solid fa-robot"></i> Сгенерировать</div>` : ''}
+            <div class="menu_button iig-cosmetic-desc-save" data-cosmetic-id="${escapeHtml(activeItem.id)}" style="flex:1;font-size:13px;"><i class="fa-solid fa-floppy-disk"></i> Сохранить</div>
+            <div class="menu_button iig-cosmetic-desc-clear" data-cosmetic-id="${escapeHtml(activeItem.id)}" style="font-size:13px;"><i class="fa-solid fa-eraser"></i></div>
+        </div>
+        <div id="iig_${kind}_desc_status_${target}" style="display:none;font-size:12px;margin-top:4px;"></div>
+    `;
+
+    panel.querySelectorAll('.iig-cosmetic-chip').forEach(btn => btn.addEventListener('click', () => {
+        iigSettingsSelectedAccessory[target] = btn.dataset.id;
+        renderCosmeticDescriptionPanel(kind, target);
+    }));
+
+    const updateDesc = (id, val) => isMakeup ? updateMakeupItemDescription(id, val) : updateAccessoryItemDescription(id, val);
+    const textarea = panel.querySelector('textarea');
+    bindDescFormatSwitch(panel, format => {
+        setWardrobeDescFormat(format);
+        renderCosmeticDescriptionPanel(kind, target);
+    });
+    textarea?.addEventListener('blur', () => { updateDesc(textarea.dataset.cosmeticId, textarea.value); });
+    panel.querySelector('.iig-cosmetic-desc-save')?.addEventListener('click', () => {
+        updateDesc(textarea.dataset.cosmeticId, textarea.value);
+        toastr.success('Описание сохранено');
+        renderCosmeticGrid(kind, target);
+    });
+    panel.querySelector('.iig-cosmetic-desc-clear')?.addEventListener('click', () => {
+        textarea.value = '';
+        updateDesc(textarea.dataset.cosmeticId, '');
+        toastr.info('Описание очищено');
+        renderCosmeticGrid(kind, target);
+    });
+    panel.querySelector('.iig-cosmetic-desc-generate')?.addEventListener('click', async e => {
+        const btn = e.currentTarget;
+        const itemId = btn.dataset.cosmeticId;
+        const statusEl = document.getElementById(`iig_${kind}_desc_status_${target}`);
+        btn.classList.add('disabled');
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Генерация...';
+        if (statusEl) { statusEl.style.display = 'block'; statusEl.textContent = 'Отправка картинки vision-модели...'; statusEl.style.color = '#aaa'; }
+        try {
+            const desc = isMakeup ? await generateMakeupDescription(itemId) : await generateAccessoryDescription(itemId);
+            textarea.value = desc;
+            updateDesc(itemId, desc);
+            if (statusEl) { statusEl.textContent = 'Описание сгенерировано!'; statusEl.style.color = '#8f8'; }
+            toastr.success('Описание сгенерировано через AI');
+            renderCosmeticGrid(kind, target);
+        } catch (error) {
             if (statusEl) { statusEl.textContent = `Ошибка: ${error.message}`; statusEl.style.color = '#f88'; }
             toastr.error(`Ошибка: ${error.message}`);
         } finally {
@@ -9299,9 +10429,8 @@ function createSettingsUI(replaceTarget = null) {
                             </div>
 
                             <div id="iig_novelai_section" class="${!['novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}">
-                                <p class="hint">Прямой режим не требует доступа к серверу: запрос идёт из браузера на image.novelai.net. Access Token сохраняется в настройках расширения SillyTavern (не в защищённых секретах сервера). Не используйте его в чужой установке SillyTavern. Изображения-референсы не отправляются.</p>
                                 <div class="flex-row ${settings.apiType !== 'novelai-direct' ? 'hidden' : ''}" id="iig_novelai_token_row">
-                                    <label>NovelAI Access Token</label>
+                                    <label>Access Token</label>
                                     <input type="password" id="iig_novelai_token" class="text_pole flex1" value="${escapeHtml(settings.novelaiApiKey || '')}" autocomplete="off" placeholder="Вставьте NovelAI Access Token">
                                     <div class="menu_button" id="iig_novelai_token_toggle" title="Показать или скрыть токен"><i class="fa-solid fa-eye"></i></div>
                                 </div>
@@ -9310,62 +10439,63 @@ function createSettingsUI(replaceTarget = null) {
                                     <select id="iig_novelai_model" class="flex1">
                                         ${NOVELAI_MODELS.map(([id, name]) => `<option value="${id}" ${settings.novelaiModel === id ? 'selected' : ''}>${name}</option>`).join('')}
                                     </select>
+                                    <button type="button" class="menu_button iig-compact-btn" id="iig_novelai_check" title="Проверить подключение NovelAI"><i class="fa-solid fa-plug-circle-check"></i> Проверить</button>
                                 </div>
                                 <div id="iig_novelai_medium_hint" class="iig-novelai-note ${isNovelAIMediumModel(settings.novelaiModel) ? '' : 'hidden'}">
                                     Для <b>V5 Full Medium</b> фиксированы Steps = 14, Sampler = Euler Ancestral, CFG Rescale = 0 и встроенный Heavy UC. Чтобы убрать лишнее, пишите <code>-вес::тег::</code> в промпте.
                                 </div>
-                                <div class="flex-row">
-                                    <label>Access Token</label>
-                                    <div class="menu_button" id="iig_novelai_check">Проверить подключение</div>
+                                <div class="iig-api-grid">
+                                    <div class="iig-api-field">
+                                        <label for="iig_novelai_size">Size</label>
+                                        <select id="iig_novelai_size">
+                                            ${NOVELAI_SIZE_TIERS.map(([id, label]) => `<option value="${id}" ${settings.novelaiSize === id ? 'selected' : ''}>${label}</option>`).join('')}
+                                        </select>
+                                    </div>
+                                    <div class="iig-api-field ${settings.novelaiSize === 'custom' ? 'hidden' : ''}" id="iig_novelai_aspect_ratio_row">
+                                        <label for="iig_novelai_aspect_ratio">Aspect ratio <span id="iig_novelai_dims_preview" class="iig-novelai-dims-preview"></span></label>
+                                        <select id="iig_novelai_aspect_ratio">
+                                            <option value="random" ${settings.novelaiAspectRatio === 'random' ? 'selected' : ''}>🎲 Случайный</option>
+                                            ${NOVELAI_ASPECT_RATIOS.map(r => `<option value="${r}" ${settings.novelaiAspectRatio === r ? 'selected' : ''}>${r}</option>`).join('')}
+                                        </select>
+                                    </div>
+                                    <div class="iig-api-field iig-api-span-2 ${settings.novelaiSize !== 'custom' ? 'hidden' : ''}" id="iig_novelai_custom_size_row">
+                                        <label>Ширина × высота</label>
+                                        <div class="iig-api-inline-pair">
+                                            <input type="number" id="iig_novelai_width" class="text_pole" value="${escapeHtml(settings.novelaiWidth)}" min="64" max="2048" step="64">
+                                            <span>×</span>
+                                            <input type="number" id="iig_novelai_height" class="text_pole" value="${escapeHtml(settings.novelaiHeight)}" min="64" max="2048" step="64">
+                                        </div>
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_novelai_steps">Steps</label>
+                                        <input type="number" id="iig_novelai_steps" class="text_pole" value="${escapeHtml(settings.novelaiSteps)}" min="1" max="50" step="1">
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_novelai_scale">CFG scale</label>
+                                        <input type="number" id="iig_novelai_scale" class="text_pole" value="${escapeHtml(settings.novelaiScale)}" min="0" max="30" step="0.1">
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_novelai_cfg_rescale">CFG Rescale</label>
+                                        <input type="number" id="iig_novelai_cfg_rescale" class="text_pole" value="${escapeHtml(settings.novelaiCfgRescale)}" min="0" max="1" step="0.05">
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_novelai_seed">Seed (-1 = случ.)</label>
+                                        <input type="number" id="iig_novelai_seed" class="text_pole" value="${escapeHtml(settings.novelaiSeed)}" min="-1" step="1">
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_novelai_sampler">Sampler</label>
+                                        <select id="iig_novelai_sampler">
+                                            ${NOVELAI_SAMPLERS.map(([value, label]) => `<option value="${value}" ${settings.novelaiSampler === value ? 'selected' : ''}>${label}</option>`).join('')}
+                                        </select>
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_novelai_scheduler">Scheduler</label>
+                                        <select id="iig_novelai_scheduler">
+                                            ${NOVELAI_SCHEDULERS.map(([value, label]) => `<option value="${value}" ${settings.novelaiScheduler === value ? 'selected' : ''}>${label}</option>`).join('')}
+                                        </select>
+                                    </div>
                                 </div>
-                                <div class="flex-row">
-                                    <label>Size</label>
-                                    <select id="iig_novelai_size" class="flex1">
-                                        ${NOVELAI_SIZE_TIERS.map(([id, label]) => `<option value="${id}" ${settings.novelaiSize === id ? 'selected' : ''}>${label}</option>`).join('')}
-                                    </select>
-                                </div>
-                                <div class="flex-row ${settings.novelaiSize === 'custom' ? 'hidden' : ''}" id="iig_novelai_aspect_ratio_row">
-                                    <label>Aspect ratio</label>
-                                    <select id="iig_novelai_aspect_ratio" class="flex1">
-                                        <option value="random" ${settings.novelaiAspectRatio === 'random' ? 'selected' : ''}>🎲 Случайный</option>
-                                        ${NOVELAI_ASPECT_RATIOS.map(r => `<option value="${r}" ${settings.novelaiAspectRatio === r ? 'selected' : ''}>${r}</option>`).join('')}
-                                    </select>
-                                    <span id="iig_novelai_dims_preview" class="iig-novelai-dims-preview"></span>
-                                </div>
-                                <div class="flex-row ${settings.novelaiSize !== 'custom' ? 'hidden' : ''}" id="iig_novelai_custom_size_row">
-                                    <label>Ширина × высота</label>
-                                    <input type="number" id="iig_novelai_width" class="text_pole" value="${escapeHtml(settings.novelaiWidth)}" min="64" max="2048" step="64" style="width:90px;">
-                                    <input type="number" id="iig_novelai_height" class="text_pole" value="${escapeHtml(settings.novelaiHeight)}" min="64" max="2048" step="64" style="width:90px;">
-                                </div>
-                                <div class="flex-row">
-                                    <label>Steps</label>
-                                    <input type="number" id="iig_novelai_steps" class="text_pole flex1" value="${escapeHtml(settings.novelaiSteps)}" min="1" max="50" step="1">
-                                </div>
-                                <div class="flex-row">
-                                    <label>CFG scale</label>
-                                    <input type="number" id="iig_novelai_scale" class="text_pole flex1" value="${escapeHtml(settings.novelaiScale)}" min="0" max="30" step="0.1">
-                                </div>
-                                <div class="flex-row">
-                                    <label>CFG Rescale</label>
-                                    <input type="number" id="iig_novelai_cfg_rescale" class="text_pole flex1" value="${escapeHtml(settings.novelaiCfgRescale)}" min="0" max="1" step="0.05">
-                                </div>
-                                <div class="flex-row">
-                                    <label>Seed (-1 = случайный)</label>
-                                    <input type="number" id="iig_novelai_seed" class="text_pole flex1" value="${escapeHtml(settings.novelaiSeed)}" min="-1" step="1">
-                                </div>
-                                <div class="flex-row">
-                                    <label>Sampler</label>
-                                    <select id="iig_novelai_sampler" class="flex1">
-                                        ${NOVELAI_SAMPLERS.map(([value, label]) => `<option value="${value}" ${settings.novelaiSampler === value ? 'selected' : ''}>${label}</option>`).join('')}
-                                    </select>
-                                </div>
-                                <div class="flex-row">
-                                    <label>Scheduler</label>
-                                    <select id="iig_novelai_scheduler" class="flex1">
-                                        ${NOVELAI_SCHEDULERS.map(([value, label]) => `<option value="${value}" ${settings.novelaiScheduler === value ? 'selected' : ''}>${label}</option>`).join('')}
-                                    </select>
-                                </div>
-                                <div class="flex-row">
+                                <div class="flex-row" style="margin-top:6px;">
                                     <label>Negative prompt</label>
                                     <input type="text" id="iig_novelai_negative_prompt" class="text_pole flex1" value="${escapeHtml(settings.novelaiNegativePrompt)}">
                                 </div>
@@ -9376,63 +10506,70 @@ function createSettingsUI(replaceTarget = null) {
                                         return `<label class="checkbox_label" ${isSmea ? `id="iig_novelai_${id}_wrap"` : ''}><input type="checkbox" id="iig_novelai_${id}" ${settings[key] ? 'checked' : ''}><span>${label}${isSmea ? ' <small class="iig-novelai-v3-tag">(только V3)</small>' : ''}</span></label>`;
                                     }).join('')}
                                 </div>
+                                <p class="hint">Прямой режим не требует доступа к серверу: запрос идёт на image.novelai.net (токен хранится в настройках расширения, изображения-референсы не отправляются).</p>
                             </div>
 
                             <div id="iig_naistera_section" class="${settings.apiType !== 'naistera' ? 'hidden' : ''}">
                                 <div class="flex-row">
-                                    <label>Модель Naistera / NovelAI</label>
+                                    <label>Модель Naistera</label>
                                     <select id="iig_naistera_model" class="flex1">
                                         ${settings.naisteraModel ? `<option value="${escapeHtml(settings.naisteraModel)}" selected>${escapeHtml(settings.naisteraModel)}</option>` : '<option value="">Загрузите список моделей</option>'}
                                     </select>
                                     <div class="menu_button iig-refresh-btn" id="iig_refresh_naistera_models" title="Загрузить модели Naistera"><i class="fa-solid fa-arrows-rotate"></i></div>
                                 </div>
                                 <p class="hint">Токен берётся из Telegram-бота Naistera. Модели NovelAI доступны через этот же провайдер.</p>
-                                <label class="checkbox_label">
-                                    <input type="checkbox" id="iig_naistera_send_char_avatar" ${settings.naisteraSendCharAvatar ? 'checked' : ''}>
-                                    <span>Отправлять аватар персонажа в Naistera</span>
-                                </label>
-                                <label class="checkbox_label">
-                                    <input type="checkbox" id="iig_naistera_send_user_avatar" ${settings.naisteraSendUserAvatar ? 'checked' : ''}>
-                                    <span>Отправлять аватар юзера в Naistera</span>
-                                </label>
-                                <div class="flex-row">
-                                    <label>Aspect Ratio</label>
-                                    <select id="iig_naistera_aspect_ratio" class="flex1">
-                                        <option value="random" ${settings.naisteraAspectRatio === 'random' ? 'selected' : ''}>🎲 Случайный</option>
-                                        ${NAISTERA_ASPECT_RATIOS.map(r => `<option value="${r}" ${(settings.naisteraAspectRatio === RANDOM_ASPECT_RATIO ? '' : nearestAspectRatio(settings.naisteraAspectRatio, NAISTERA_ASPECT_RATIOS)) === r ? 'selected' : ''}>${r}</option>`).join('')}
-                                    </select>
+                                <div class="iig-api-checkbox-grid">
+                                    <label class="checkbox_label">
+                                        <input type="checkbox" id="iig_naistera_send_char_avatar" ${settings.naisteraSendCharAvatar ? 'checked' : ''}>
+                                        <span>Аватар персонажа</span>
+                                    </label>
+                                    <label class="checkbox_label">
+                                        <input type="checkbox" id="iig_naistera_send_user_avatar" ${settings.naisteraSendUserAvatar ? 'checked' : ''}>
+                                        <span>Аватар юзера</span>
+                                    </label>
                                 </div>
-                                <div class="flex-row">
-                                    <label for="iig_naistera_preset">Preset</label>
-                                    <select id="iig_naistera_preset" class="flex1">
-                                        <option value="" ${NAISTERA_PRESETS.includes(String(settings.naisteraPreset || '').toLowerCase()) ? '' : 'selected'}>Без пресета</option>
-                                        <option value="digital" ${String(settings.naisteraPreset || '').toLowerCase() === 'digital' ? 'selected' : ''}>Digital</option>
-                                        <option value="realism" ${String(settings.naisteraPreset || '').toLowerCase() === 'realism' ? 'selected' : ''}>Realism</option>
-                                    </select>
+                                <div class="iig-api-grid">
+                                    <div class="iig-api-field">
+                                        <label for="iig_naistera_aspect_ratio">Aspect Ratio</label>
+                                        <select id="iig_naistera_aspect_ratio">
+                                            <option value="random" ${settings.naisteraAspectRatio === 'random' ? 'selected' : ''}>🎲 Случайный</option>
+                                            ${NAISTERA_ASPECT_RATIOS.map(r => `<option value="${r}" ${(settings.naisteraAspectRatio === RANDOM_ASPECT_RATIO ? '' : nearestAspectRatio(settings.naisteraAspectRatio, NAISTERA_ASPECT_RATIOS)) === r ? 'selected' : ''}>${r}</option>`).join('')}
+                                        </select>
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_naistera_preset">Preset</label>
+                                        <select id="iig_naistera_preset">
+                                            <option value="" ${NAISTERA_PRESETS.includes(String(settings.naisteraPreset || '').toLowerCase()) ? '' : 'selected'}>Без пресета</option>
+                                            <option value="digital" ${String(settings.naisteraPreset || '').toLowerCase() === 'digital' ? 'selected' : ''}>Digital</option>
+                                            <option value="realism" ${String(settings.naisteraPreset || '').toLowerCase() === 'realism' ? 'selected' : ''}>Realism</option>
+                                        </select>
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_naistera_character_descriptions">Описания персонажей</label>
+                                        <select id="iig_naistera_character_descriptions">
+                                            <option value="none" ${settings.naisteraCharacterDescriptionsMode === 'none' ? 'selected' : ''}>Не отправлять</option>
+                                            <option value="as-is" ${settings.naisteraCharacterDescriptionsMode === 'as-is' ? 'selected' : ''}>Как есть</option>
+                                            <option value="character-prompt" ${settings.naisteraCharacterDescriptionsMode === 'character-prompt' ? 'selected' : ''}>Блок описаний персонажа</option>
+                                        </select>
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_naistera_negative_prompt">Negative prompt</label>
+                                        <input type="text" id="iig_naistera_negative_prompt" class="text_pole" value="${escapeHtml(settings.naisteraNegativePrompt || '')}" placeholder="Для поддерживаемых моделей">
+                                    </div>
                                 </div>
-                                <div class="flex-row">
-                                    <label>Negative prompt</label>
-                                    <input type="text" id="iig_naistera_negative_prompt" class="text_pole flex1" value="${escapeHtml(settings.naisteraNegativePrompt || '')}" placeholder="Отправляется моделям с поддержкой">
-                                </div>
-                                <div class="flex-row">
-                                    <label>Описание персонажей</label>
-                                    <select id="iig_naistera_character_descriptions" class="flex1">
-                                        <option value="none" ${settings.naisteraCharacterDescriptionsMode === 'none' ? 'selected' : ''}>Не отправлять</option>
-                                        <option value="as-is" ${settings.naisteraCharacterDescriptionsMode === 'as-is' ? 'selected' : ''}>Как есть</option>
-                                        <option value="character-prompt" ${settings.naisteraCharacterDescriptionsMode === 'character-prompt' ? 'selected' : ''}>Блок описаний персонажа</option>
-                                    </select>
-                                </div>
-                                <label class="checkbox_label">
+                                <label class="checkbox_label" style="margin-top:6px;">
                                     <input type="checkbox" id="iig_naistera_polling" ${settings.naisteraPolling ? 'checked' : ''}>
                                     <span>Использовать polling для асинхронной генерации</span>
                                 </label>
-                                <div class="flex-row">
-                                    <label>Интервал polling (мс)</label>
-                                    <input type="number" id="iig_naistera_poll_interval" class="text_pole" value="${settings.naisteraPollIntervalMs}" min="1000" max="30000" step="500">
-                                </div>
-                                <div class="flex-row">
-                                    <label>Таймаут polling (мс)</label>
-                                    <input type="number" id="iig_naistera_poll_timeout" class="text_pole" value="${settings.naisteraPollTimeoutMs}" min="30000" max="900000" step="10000">
+                                <div class="iig-api-grid">
+                                    <div class="iig-api-field">
+                                        <label for="iig_naistera_poll_interval">Интервал polling (мс)</label>
+                                        <input type="number" id="iig_naistera_poll_interval" class="text_pole" value="${settings.naisteraPollIntervalMs}" min="1000" max="30000" step="500">
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_naistera_poll_timeout">Таймаут polling (мс)</label>
+                                        <input type="number" id="iig_naistera_poll_timeout" class="text_pole" value="${settings.naisteraPollTimeoutMs}" min="30000" max="900000" step="10000">
+                                    </div>
                                 </div>
                                 <div class="iig-naistera-check">
                                     <div class="flex-row">
@@ -9444,46 +10581,47 @@ function createSettingsUI(replaceTarget = null) {
                                 </div>
                             </div>
 
-                            <h5>Разрешение изображений</h5>
-                            <p class="hint">Настройки ниже применяются в зависимости от выбранного API. Значения из тегов [IMG:GEN:{json}] имеют приоритет.</p>
-
-                            <div class="flex-row ${settings.apiType === 'openai' ? '' : 'hidden'}" id="iig_openai_size_row">
-                                <label>Размер (OpenAI)</label>
-                                <select id="iig_size" class="flex1">
-                                    <option value="1024x1024" ${settings.size === '1024x1024' ? 'selected' : ''}>1024×1024</option>
-                                    <option value="1536x1024" ${settings.size === '1536x1024' ? 'selected' : ''}>1536×1024 (широко)</option>
-                                    <option value="1024x1536" ${settings.size === '1024x1536' ? 'selected' : ''}>1024×1536 (высоко)</option>
-                                    <option value="auto" ${settings.size === 'auto' ? 'selected' : ''}>auto</option>
-                                    <option value="random" ${settings.size === 'random' ? 'selected' : ''}>🎲 Случайный (широко / высоко / квадрат)</option>
-                                </select>
-                            </div>
-
-                            <div class="flex-row ${settings.apiType === 'openai' ? '' : 'hidden'}" id="iig_quality_row">
-                                <label>Качество (OpenAI)</label>
-                                <select id="iig_quality" class="flex1">
-                                    <option value="standard" ${settings.quality === 'standard' ? 'selected' : ''}>standard</option>
-                                    <option value="hd" ${settings.quality === 'hd' ? 'selected' : ''}>hd</option>
-                                    <option value="low" ${settings.quality === 'low' ? 'selected' : ''}>low</option>
-                                </select>
+                            <div class="iig-api-grid ${settings.apiType === 'openai' ? '' : 'hidden'}" id="iig_openai_size_section">
+                                <div class="iig-api-field ${settings.apiType === 'openai' ? '' : 'hidden'}" id="iig_openai_size_row">
+                                    <label for="iig_size">Размер (OpenAI)</label>
+                                    <select id="iig_size">
+                                        <option value="1024x1024" ${settings.size === '1024x1024' ? 'selected' : ''}>1024×1024</option>
+                                        <option value="1536x1024" ${settings.size === '1536x1024' ? 'selected' : ''}>1536×1024 (широко)</option>
+                                        <option value="1024x1536" ${settings.size === '1024x1536' ? 'selected' : ''}>1024×1536 (высоко)</option>
+                                        <option value="auto" ${settings.size === 'auto' ? 'selected' : ''}>auto</option>
+                                        <option value="random" ${settings.size === 'random' ? 'selected' : ''}>🎲 Случайный (широко / высоко / квадрат)</option>
+                                    </select>
+                                </div>
+                                <div class="iig-api-field ${settings.apiType === 'openai' ? '' : 'hidden'}" id="iig_quality_row">
+                                    <label for="iig_quality">Качество (OpenAI)</label>
+                                    <select id="iig_quality">
+                                        <option value="standard" ${settings.quality === 'standard' ? 'selected' : ''}>standard</option>
+                                        <option value="hd" ${settings.quality === 'hd' ? 'selected' : ''}>hd</option>
+                                        <option value="low" ${settings.quality === 'low' ? 'selected' : ''}>low</option>
+                                    </select>
+                                </div>
                             </div>
 
                             <div class="${['gemini', 'openai-chat'].includes(settings.apiType) ? '' : 'hidden'}" id="iig_aspect_size_section">
-                                <div class="flex-row">
-                                    <label>Aspect Ratio</label>
-                                    <select id="iig_aspect_ratio" class="flex1">
-                                        <option value="random" ${settings.aspectRatio === 'random' ? 'selected' : ''}>🎲 Случайный</option>
-                                        ${['1:1','2:3','3:2','3:4','4:3','4:5','5:4','9:16','16:9','21:9'].map(r =>
-                                            `<option value="${r}" ${settings.aspectRatio === r ? 'selected' : ''}>${r}</option>`
-                                        ).join('')}
-                                    </select>
-                                </div>
-                                <div class="flex-row">
-                                    <label>Image Size</label>
-                                    <select id="iig_image_size" class="flex1">
-                                        ${['1K','2K','4K'].map(s =>
-                                            `<option value="${s}" ${settings.imageSize === s ? 'selected' : ''}>${s}</option>`
-                                        ).join('')}
-                                    </select>
+                                <h5>Разрешение изображений</h5>
+                                <div class="iig-api-grid">
+                                    <div class="iig-api-field">
+                                        <label for="iig_aspect_ratio">Aspect Ratio</label>
+                                        <select id="iig_aspect_ratio">
+                                            <option value="random" ${settings.aspectRatio === 'random' ? 'selected' : ''}>🎲 Случайный</option>
+                                            ${['1:1','2:3','3:2','3:4','4:3','4:5','5:4','9:16','16:9','21:9'].map(r =>
+                                                `<option value="${r}" ${settings.aspectRatio === r ? 'selected' : ''}>${r}</option>`
+                                            ).join('')}
+                                        </select>
+                                    </div>
+                                    <div class="iig-api-field">
+                                        <label for="iig_image_size">Image Size</label>
+                                        <select id="iig_image_size">
+                                            ${['1K','2K','4K'].map(s =>
+                                                `<option value="${s}" ${settings.imageSize === s ? 'selected' : ''}>${s}</option>`
+                                            ).join('')}
+                                        </select>
+                                    </div>
                                 </div>
                                 <p class="hint">Для Gemini и Router (OpenRouter/CloseRouter). 1K ≈ 1024px, 2K ≈ 2048px, 4K ≈ 4096px по длинной стороне.</p>
                                 <label class="checkbox_label">
@@ -9525,8 +10663,23 @@ function createSettingsUI(replaceTarget = null) {
                             <div class="flex-row"><label>Название</label><input type="text" id="iig_prompt_instruction_name" class="text_pole flex1"></div>
                             <textarea id="iig_prompt_instruction_text" class="text_pole" rows="7" placeholder="Инструкция для текстовой модели..."></textarea>
                             <div class="iig-prompt-instruction-actions"><button type="button" class="menu_button" id="iig_prompt_instruction_save"><i class="fa-solid fa-floppy-disk"></i> Сохранить</button><button type="button" class="menu_button" id="iig_prompt_instruction_new"><i class="fa-solid fa-plus"></i> Создать свою</button><button type="button" class="menu_button" id="iig_prompt_instruction_restore"><i class="fa-solid fa-rotate-left"></i> Восстановить</button><button type="button" class="menu_button" id="iig_prompt_instruction_delete"><i class="fa-solid fa-trash"></i> Удалить</button></div>
-                            <div class="flex-row"><label>Max tokens</label><input type="number" id="iig_prompt_gen_max_tokens" class="text_pole" value="${escapeHtml(settings.promptGenMaxTokens)}" min="64" max="8192"></div>
-                            <div class="flex-row"><label>Temperature</label><input type="number" id="iig_prompt_gen_temperature" class="text_pole" value="${escapeHtml(settings.promptGenTemperature)}" min="0" max="2" step="0.1"></div>
+                            <div class="iig-api-grid" style="margin-top:6px;">
+                                <div class="iig-api-field">
+                                    <label for="iig_prompt_gen_max_tokens">Max tokens</label>
+                                    <input type="number" id="iig_prompt_gen_max_tokens" class="text_pole" value="${escapeHtml(settings.promptGenMaxTokens)}" min="64" max="8192">
+                                </div>
+                                <div class="iig-api-field">
+                                    <label for="iig_prompt_gen_temperature">Temperature <span id="iig_prompt_gen_temp_hint" class="iig-temp-hint"></span></label>
+                                    <div class="iig-temp-row">
+                                        <input type="number" id="iig_prompt_gen_temperature" class="text_pole flex1" value="${escapeHtml(settings.promptGenTemperature)}" min="0" max="2" step="0.05">
+                                        <button type="button" class="menu_button iig-temp-reset hidden" id="iig_prompt_gen_temp_reset" title="Сбросить ручную температуру на авто-подбор для этой модели"><i class="fa-solid fa-rotate-left"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+                            <label class="checkbox_label" style="margin-top:6px;">
+                                <input type="checkbox" id="iig_prompt_gen_auto_temperature" ${settings.promptGenAutoTemperature !== false ? 'checked' : ''}>
+                                <span>Авто-температура по модели (ручные правки запоминаются)</span>
+                            </label>
                         </div>
                     </div>
 
@@ -9686,6 +10839,7 @@ function createSettingsUI(replaceTarget = null) {
                             <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
                                 <input type="text" id="iig_hairstyle_char_name" class="text_pole flex1" placeholder="Название причёски...">
                                 <div class="menu_button" id="iig_hairstyle_char_add"><i class="fa-solid fa-plus"></i> Добавить</div>
+                                <button type="button" class="menu_button" id="iig_hairstyle_char_text" title="Добавить причёску без картинки">Текст</button>
                                 <input type="file" id="iig_hairstyle_char_file" accept="image/*" style="display:none;">
                             </div>
                             <div id="iig_hairstyle_char" style="max-height:400px;overflow-y:auto;"></div>
@@ -9702,9 +10856,78 @@ function createSettingsUI(replaceTarget = null) {
                             <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
                                 <input type="text" id="iig_hairstyle_user_name" class="text_pole flex1" placeholder="Название причёски...">
                                 <div class="menu_button" id="iig_hairstyle_user_add"><i class="fa-solid fa-plus"></i> Добавить</div>
+                                <button type="button" class="menu_button" id="iig_hairstyle_user_text" title="Добавить причёску без картинки">Текст</button>
                                 <input type="file" id="iig_hairstyle_user_file" accept="image/*" style="display:none;">
                             </div>
                             <div id="iig_hairstyle_user" style="max-height:400px;overflow-y:auto;"></div>
+                        </div>
+                    </div>
+
+                    <!-- ======= SECTION: Makeup Char ======= -->
+                    <div class="iig-collapsible" data-section-id="makeup_char">
+                        <div class="iig-collapsible-header">
+                            <i class="fa-solid fa-chevron-down iig-collapse-icon"></i>
+                            <span>💄 Макияж — Персонаж</span>
+                        </div>
+                        <div class="iig-collapsible-content">
+                            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+                                <input type="text" id="iig_makeup_char_name" class="text_pole flex1" placeholder="Название макияжа...">
+                                <div class="menu_button" id="iig_makeup_char_add"><i class="fa-solid fa-plus"></i> Добавить</div>
+                                <button type="button" class="menu_button" id="iig_makeup_char_text" title="Добавить макияж без картинки">Текст</button>
+                                <input type="file" id="iig_makeup_char_file" accept="image/*" style="display:none;">
+                            </div>
+                            <div id="iig_makeup_char" style="max-height:400px;overflow-y:auto;"></div>
+                        </div>
+                    </div>
+
+                    <!-- ======= SECTION: Makeup User ======= -->
+                    <div class="iig-collapsible" data-section-id="makeup_user">
+                        <div class="iig-collapsible-header">
+                            <i class="fa-solid fa-chevron-down iig-collapse-icon"></i>
+                            <span>💄 Макияж — Юзер</span>
+                        </div>
+                        <div class="iig-collapsible-content">
+                            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+                                <input type="text" id="iig_makeup_user_name" class="text_pole flex1" placeholder="Название макияжа...">
+                                <div class="menu_button" id="iig_makeup_user_add"><i class="fa-solid fa-plus"></i> Добавить</div>
+                                <button type="button" class="menu_button" id="iig_makeup_user_text" title="Добавить макияж без картинки">Текст</button>
+                                <input type="file" id="iig_makeup_user_file" accept="image/*" style="display:none;">
+                            </div>
+                            <div id="iig_makeup_user" style="max-height:400px;overflow-y:auto;"></div>
+                        </div>
+                    </div>
+
+                    <!-- ======= SECTION: Accessory Char ======= -->
+                    <div class="iig-collapsible" data-section-id="accessory_char">
+                        <div class="iig-collapsible-header">
+                            <i class="fa-solid fa-chevron-down iig-collapse-icon"></i>
+                            <span>💎 Аксессуары — Персонаж</span>
+                        </div>
+                        <div class="iig-collapsible-content">
+                            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+                                <input type="text" id="iig_accessory_char_name" class="text_pole flex1" placeholder="Название аксессуара...">
+                                <div class="menu_button" id="iig_accessory_char_add"><i class="fa-solid fa-plus"></i> Добавить</div>
+                                <button type="button" class="menu_button" id="iig_accessory_char_text" title="Добавить аксессуар без картинки">Текст</button>
+                                <input type="file" id="iig_accessory_char_file" accept="image/*" style="display:none;">
+                            </div>
+                            <div id="iig_accessory_char" style="max-height:400px;overflow-y:auto;"></div>
+                        </div>
+                    </div>
+
+                    <!-- ======= SECTION: Accessory User ======= -->
+                    <div class="iig-collapsible" data-section-id="accessory_user">
+                        <div class="iig-collapsible-header">
+                            <i class="fa-solid fa-chevron-down iig-collapse-icon"></i>
+                            <span>💎 Аксессуары — Юзер</span>
+                        </div>
+                        <div class="iig-collapsible-content">
+                            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+                                <input type="text" id="iig_accessory_user_name" class="text_pole flex1" placeholder="Название аксессуара...">
+                                <div class="menu_button" id="iig_accessory_user_add"><i class="fa-solid fa-plus"></i> Добавить</div>
+                                <button type="button" class="menu_button" id="iig_accessory_user_text" title="Добавить аксессуар без картинки">Текст</button>
+                                <input type="file" id="iig_accessory_user_file" accept="image/*" style="display:none;">
+                            </div>
+                            <div id="iig_accessory_user" style="max-height:400px;overflow-y:auto;"></div>
                         </div>
                     </div>
 
@@ -9712,18 +10935,37 @@ function createSettingsUI(replaceTarget = null) {
                     <div class="iig-collapsible" data-section-id="hairstyle_mode">
                         <div class="iig-collapsible-header">
                             <i class="fa-solid fa-chevron-down iig-collapse-icon"></i>
-                            <span>✂️ Режим отправки причёсок</span>
+                            <span>✂️ Режим отправки причёсок, макияжа и аксессуаров</span>
                         </div>
                         <div class="iig-collapsible-content">
-                            <div class="flex-row">
-                                <label>Режим</label>
-                                <select id="iig_hairstyle_send_mode" class="flex1">
-                                    <option value="both" ${settings.hairstyleSendMode === 'both' ? 'selected' : ''}>Фото + текст</option>
-                                    <option value="text" ${settings.hairstyleSendMode === 'text' ? 'selected' : ''}>Только текст</option>
-                                    <option value="none" ${settings.hairstyleSendMode === 'none' ? 'selected' : ''}>Не отправлять</option>
-                                </select>
+                            <div class="iig-api-grid">
+                                <div class="iig-api-field">
+                                    <label for="iig_hairstyle_send_mode">Причёски</label>
+                                    <select id="iig_hairstyle_send_mode">
+                                        <option value="both" ${settings.hairstyleSendMode === 'both' ? 'selected' : ''}>Фото + текст</option>
+                                        <option value="text" ${settings.hairstyleSendMode === 'text' ? 'selected' : ''}>Только текст</option>
+                                        <option value="none" ${settings.hairstyleSendMode === 'none' ? 'selected' : ''}>Не отправлять</option>
+                                    </select>
+                                </div>
+                                <div class="iig-api-field">
+                                    <label for="iig_makeup_send_mode">Макияж</label>
+                                    <select id="iig_makeup_send_mode">
+                                        <option value="both" ${settings.makeupSendMode === 'both' ? 'selected' : ''}>Фото + текст</option>
+                                        <option value="text" ${settings.makeupSendMode === 'text' ? 'selected' : ''}>Только текст</option>
+                                        <option value="none" ${settings.makeupSendMode === 'none' ? 'selected' : ''}>Не отправлять</option>
+                                    </select>
+                                </div>
+                                <div class="iig-api-field iig-api-span-2">
+                                    <label for="iig_accessory_send_mode">Аксессуары</label>
+                                    <select id="iig_accessory_send_mode">
+                                        <option value="both" ${settings.accessorySendMode === 'both' ? 'selected' : ''}>Фото + текст</option>
+                                        <option value="text" ${settings.accessorySendMode === 'text' ? 'selected' : ''}>Только текст</option>
+                                        <option value="none" ${settings.accessorySendMode === 'none' ? 'selected' : ''}>Не отправлять</option>
+                                    </select>
+                                </div>
                             </div>
-                            <p class="hint">Как отправлять референсы причёсок: с фото, только текстовое описание, или не отправлять вообще.</p>
+                            <p class="hint">Причёска и макияж встраиваются в базовое описание внешности (заменяя старую причёску/макияж, не трогая цвет волос и глаз).</p>
+                            <button type="button" class="menu_button" id="iig_seed_starter_cosmetics" style="margin-top:6px;"><i class="fa-solid fa-sparkles"></i> Вернуть базовый набор (причёски, макияж, аксессуары)</button>
                         </div>
                     </div>
 
@@ -9931,6 +11173,7 @@ function bindSettingsEvents() {
         document.getElementById('iig_api_key_row')?.classList.toggle('hidden', ['novelai', 'novelai-direct'].includes(type));
         document.getElementById('iig_standard_model_row')?.classList.toggle('hidden', ['naistera', 'novelai', 'novelai-direct'].includes(type));
         // Images API uses pixel size/quality; Chat/Router and Gemini use aspect ratio + image size
+        document.getElementById('iig_openai_size_section')?.classList.toggle('hidden', type !== 'openai');
         document.getElementById('iig_openai_size_row')?.classList.toggle('hidden', type !== 'openai');
         document.getElementById('iig_quality_row')?.classList.toggle('hidden', type !== 'openai');
         document.getElementById('iig_aspect_size_section')?.classList.toggle('hidden', !['gemini', 'openai-chat'].includes(type));
@@ -10254,6 +11497,29 @@ function bindSettingsEvents() {
         select.value = profiles.some(p => p.id === currentId) ? currentId : '';
     };
 
+    const syncPromptGenTemperatureUI = ({ applyModelDefault = false } = {}) => {
+        const s = getSettings();
+        const effectiveModel = getEffectivePromptGenModel(s);
+        const resolved = resolvePromptGenTemperature(effectiveModel, s);
+        if (applyModelDefault) {
+            s.promptGenTemperature = resolved.temperature;
+            saveSettings();
+        }
+        const tempInput = document.getElementById('iig_prompt_gen_temperature');
+        if (tempInput) tempInput.value = String(resolved.temperature);
+        const autoCb = document.getElementById('iig_prompt_gen_auto_temperature');
+        if (autoCb) autoCb.checked = s.promptGenAutoTemperature !== false;
+        const hintEl = document.getElementById('iig_prompt_gen_temp_hint');
+        if (hintEl) {
+            hintEl.textContent = resolved.source === 'manual'
+                ? `(вручную · ${resolved.temperature})`
+                : resolved.source === 'auto'
+                    ? `(авто: ${resolved.label})`
+                    : '';
+        }
+        document.getElementById('iig_prompt_gen_temp_reset')?.classList.toggle('hidden', resolved.source !== 'manual');
+    };
+
     const syncPromptGenConnectionUI = () => {
         const s = getSettings();
         const src = s.promptGenSource || 'tavern';
@@ -10270,6 +11536,7 @@ function bindSettingsEvents() {
                 placeholder: promptGenModelPlaceholder(src),
             });
         }
+        syncPromptGenTemperatureUI({ applyModelDefault: false });
     };
 
     document.getElementById('iig_prompt_gen_source')?.addEventListener('change', e => {
@@ -10278,6 +11545,7 @@ function bindSettingsEvents() {
         const modelEl = document.getElementById('iig_prompt_gen_model');
         if (modelEl) modelEl._iigModelItems = [];
         syncPromptGenConnectionUI();
+        syncPromptGenTemperatureUI({ applyModelDefault: true });
     });
     document.getElementById('iig_prompt_gen_profile')?.addEventListener('change', e => {
         settings.promptGenProfileId = e.target.value;
@@ -10285,6 +11553,7 @@ function bindSettingsEvents() {
         const modelEl = document.getElementById('iig_prompt_gen_model');
         if (modelEl) modelEl._iigModelItems = [];
         syncPromptGenConnectionUI();
+        syncPromptGenTemperatureUI({ applyModelDefault: true });
     });
     document.getElementById('iig_refresh_prompt_gen_profiles')?.addEventListener('click', () => {
         renderPromptGenProfiles();
@@ -10309,9 +11578,26 @@ function bindSettingsEvents() {
             selectedValue: settings.promptGenModel,
             placeholder: promptGenModelPlaceholder(settings.promptGenSource || 'tavern'),
         });
+        syncPromptGenTemperatureUI({ applyModelDefault: true });
     });
-    document.getElementById('iig_prompt_gen_max_tokens')?.addEventListener('change', e => { settings.promptGenMaxTokens = Math.max(64, Math.min(8192, Number(e.target.value) || 1500)); saveSettings(); });
-    document.getElementById('iig_prompt_gen_temperature')?.addEventListener('change', e => { settings.promptGenTemperature = Math.max(0, Math.min(2, Number(e.target.value) || 0.7)); saveSettings(); });
+    document.getElementById('iig_prompt_gen_max_tokens')?.addEventListener('change', e => { settings.promptGenMaxTokens = Math.max(64, Math.min(8192, Number(e.target.value) || 4000)); saveSettings(); });
+    document.getElementById('iig_prompt_gen_temperature')?.addEventListener('change', e => {
+        recordManualPromptGenTemperature(getEffectivePromptGenModel(settings), e.target.value, settings);
+        saveSettings();
+        syncPromptGenTemperatureUI({ applyModelDefault: false });
+    });
+    document.getElementById('iig_prompt_gen_auto_temperature')?.addEventListener('change', e => {
+        settings.promptGenAutoTemperature = e.target.checked;
+        saveSettings();
+        syncPromptGenTemperatureUI({ applyModelDefault: e.target.checked });
+    });
+    document.getElementById('iig_prompt_gen_temp_reset')?.addEventListener('click', () => {
+        const effectiveModel = getEffectivePromptGenModel(settings);
+        const resolved = resetManualPromptGenTemperature(effectiveModel, settings);
+        saveSettings();
+        syncPromptGenTemperatureUI({ applyModelDefault: false });
+        toastr.info(`Температура сброшена на авто-подбор (${resolved.temperature})`, 'Генератор промпта');
+    });
     document.getElementById('iig_prompt_instruction_select')?.addEventListener('change', e => { settings.activePromptInstructionId = e.target.value; saveSettings(); renderPromptInstructionEditor(); });
     document.getElementById('iig_prompt_instruction_save')?.addEventListener('click', savePromptInstructionEditor);
     document.getElementById('iig_prompt_instruction_new')?.addEventListener('click', () => {
@@ -10652,14 +11938,38 @@ function bindSettingsEvents() {
 
     document.getElementById('iig_export_logs')?.addEventListener('click', exportLogs);
 
-    // Hairstyle add buttons
+    // Hairstyle, makeup, accessory add buttons
     bindReferenceUpload('hairstyle', 'char');
     bindReferenceUpload('hairstyle', 'user');
+    bindReferenceUpload('makeup', 'char');
+    bindReferenceUpload('makeup', 'user');
+    bindReferenceUpload('accessory', 'char');
+    bindReferenceUpload('accessory', 'user');
 
-    // Hairstyle send mode
+    // Hairstyle, makeup, accessory send modes
     document.getElementById('iig_hairstyle_send_mode')?.addEventListener('change', (e) => {
         settings.hairstyleSendMode = e.target.value;
         saveSettings();
+    });
+    document.getElementById('iig_makeup_send_mode')?.addEventListener('change', (e) => {
+        settings.makeupSendMode = e.target.value;
+        saveSettings();
+    });
+    document.getElementById('iig_accessory_send_mode')?.addEventListener('change', (e) => {
+        settings.accessorySendMode = e.target.value;
+        saveSettings();
+    });
+    document.getElementById('iig_seed_starter_cosmetics')?.addEventListener('click', () => {
+        const added = seedStarterCosmetics(settings, { force: true });
+        saveSettings();
+        renderHairstyleGrid('char');
+        renderHairstyleGrid('user');
+        renderCosmeticGrid('makeup', 'char');
+        renderCosmeticGrid('makeup', 'user');
+        renderCosmeticGrid('accessory', 'char');
+        renderCosmeticGrid('accessory', 'user');
+        renderQuickWardrobeList();
+        toastr.success(added ? `Добавлено базовых наборов: ${added}` : 'Все базовые наборы уже на месте', 'Гардероб');
     });
 
     // Render dynamic lists
@@ -10670,6 +11980,10 @@ function bindSettingsEvents() {
     renderWardrobeGrid('user');
     renderHairstyleGrid('char');
     renderHairstyleGrid('user');
+    renderCosmeticGrid('makeup', 'char');
+    renderCosmeticGrid('makeup', 'user');
+    renderCosmeticGrid('accessory', 'char');
+    renderCosmeticGrid('accessory', 'user');
     renderStyleGallery();
     renderNegativeGallery();
     renderPromptInstructionEditor();
@@ -10683,8 +11997,9 @@ function bindSettingsEvents() {
 let iigFloatingBtn = null;
 let iigWardrobeModal = null;
 let iigCurrentWardrobeTab = 'char';
-// «Одежда» or «Причёски» inside the bot / user tab of the wardrobe window.
+// «Одежда» / «Причёски» / «Макияж» / «Аксессуары» inside the bot / user tab of the wardrobe window.
 let iigWardrobeKind = 'outfit';
+const iigSelectedAccessoryId = { char: null, user: null };
 let iigWardrobeFilter = { category: 'all', search: '', tag: '', favOnly: false };
 /** «Выбрать несколько» in the outfit list: ticked outfit ids of one tab. */
 const iigWardrobeSelection = { active: false, target: '', ids: new Set() };
@@ -10745,9 +12060,14 @@ function updateFloatingButtonBadge() {
     const settings = getSettings();
     let activeCount = 0;
     
-    // Count active outfits (bot, user and RPG characters of the current bot)
+    // Count active outfits, hairstyles, makeup & accessories
     if (settings.activeWardrobeChar) activeCount++;
     if (settings.activeWardrobeUser) activeCount++;
+    if (settings.activeHairstyleChar) activeCount++;
+    if (settings.activeHairstyleUser) activeCount++;
+    if (settings.activeMakeupChar) activeCount++;
+    if (settings.activeMakeupUser) activeCount++;
+    activeCount += (settings.activeAccessoriesChar || []).length + (settings.activeAccessoriesUser || []).length;
     for (const rpg of getCurrentRpgWardrobeTargets(settings)) {
         if (getActiveWardrobeId(rpg.target, settings)) activeCount++;
     }
@@ -10875,16 +12195,26 @@ function renderQuickWardrobeList() {
 
     const settings = getSettings();
     const target = iigCurrentWardrobeTab;
-    // Hairstyles exist for the bot and the user (not for RPG characters).
-    const hairAllowed = target === 'char' || target === 'user';
-    if (!hairAllowed) iigWardrobeKind = 'outfit';
-    const kindSwitch = hairAllowed ? `
+    // Hairstyles, makeup and accessories exist for the bot and the user (not for RPG characters).
+    const extrasAllowed = target === 'char' || target === 'user';
+    if (!extrasAllowed) iigWardrobeKind = 'outfit';
+    const hasOutfit = Boolean(getActiveWardrobeId(target, settings));
+    const hasHair = Boolean(getActiveHairstyleItem(target));
+    const hasMakeup = Boolean(getActiveMakeupItem(target, settings));
+    const accCount = getActiveAccessoryItems(target, settings).length;
+    const kindSwitch = extrasAllowed ? `
         <div class="iig-wardrobe-kinds" role="tablist" aria-label="Что показать">
-            <button type="button" class="iig-wardrobe-kind ${iigWardrobeKind === 'outfit' ? 'iig-active' : ''}" data-kind="outfit" role="tab" aria-selected="${iigWardrobeKind === 'outfit'}"><i class="fa-solid fa-shirt" aria-hidden="true"></i> Одежда</button>
-            <button type="button" class="iig-wardrobe-kind ${iigWardrobeKind === 'hair' ? 'iig-active' : ''}" data-kind="hair" role="tab" aria-selected="${iigWardrobeKind === 'hair'}"><i class="fa-solid fa-scissors" aria-hidden="true"></i> Причёски</button>
+            <button type="button" class="iig-wardrobe-kind ${iigWardrobeKind === 'outfit' ? 'iig-active' : ''}" data-kind="outfit" role="tab" aria-selected="${iigWardrobeKind === 'outfit'}"><i class="fa-solid fa-shirt" aria-hidden="true"></i><span>Одежда</span>${hasOutfit ? '<span class="iig-kind-badge">•</span>' : ''}</button>
+            <button type="button" class="iig-wardrobe-kind ${iigWardrobeKind === 'accessory' ? 'iig-active' : ''}" data-kind="accessory" role="tab" aria-selected="${iigWardrobeKind === 'accessory'}"><i class="fa-solid fa-gem" aria-hidden="true"></i><span>Аксессуары</span>${accCount ? `<span class="iig-kind-badge">${accCount}</span>` : ''}</button>
+            <button type="button" class="iig-wardrobe-kind ${iigWardrobeKind === 'hair' ? 'iig-active' : ''}" data-kind="hair" role="tab" aria-selected="${iigWardrobeKind === 'hair'}"><i class="fa-solid fa-scissors" aria-hidden="true"></i><span>Причёски</span>${hasHair ? '<span class="iig-kind-badge">•</span>' : ''}</button>
+            <button type="button" class="iig-wardrobe-kind ${iigWardrobeKind === 'makeup' ? 'iig-active' : ''}" data-kind="makeup" role="tab" aria-selected="${iigWardrobeKind === 'makeup'}"><i class="fa-solid fa-paintbrush" aria-hidden="true"></i><span>Макияж</span>${hasMakeup ? '<span class="iig-kind-badge">•</span>' : ''}</button>
         </div>` : '';
     if (iigWardrobeKind === 'hair') {
         renderQuickHairstyleList(content, target, kindSwitch);
+        return;
+    }
+    if (iigWardrobeKind === 'makeup' || iigWardrobeKind === 'accessory') {
+        renderQuickCosmeticList(content, target, kindSwitch, iigWardrobeKind);
         return;
     }
     const allItems = settings.wardrobeItems?.filter(i => i.target === target) || [];
@@ -10932,7 +12262,8 @@ function renderQuickWardrobeList() {
                 </div>
             </details>
             <input type="file" class="iig-wardrobe-import-file" accept=".json,application/json" hidden>
-            <button type="button" class="menu_button iig-wardrobe-add" title="Добавить одежду (можно несколько картинок)" aria-label="Добавить одежду"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+            <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить наряд без фото (с эмодзи, символом или текстом)"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>
+            <button type="button" class="menu_button iig-wardrobe-add" title="Добавить одежду картинкой (можно несколько)" aria-label="Добавить одежду"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
             <input type="file" class="iig-wardrobe-add-file" accept="image/*" multiple hidden>
         </div>
         ${tagsVisible && allTags.length ? `
@@ -10945,7 +12276,7 @@ function renderQuickWardrobeList() {
         ? `<div class="iig-no-outfits">
                 <i class="fa-solid fa-shirt" aria-hidden="true"></i>
                 <p>${allItems.length === 0 ? 'Нет нарядов в гардеробе' : (iigWardrobeFilter.favOnly && !allItems.some(item => item.favorite) ? 'Нет избранных нарядов' : 'Ничего не найдено')}</p>
-                ${allItems.length === 0 ? '<small>Нажмите «+», чтобы добавить картинку одежды</small>' : ''}
+                ${allItems.length === 0 ? '<small>Нажмите «+» для фото или «Текст» без картинки</small>' : ''}
            </div>`
         : `<div class="iig-wardrobe-grid${selecting ? ' iig-wardrobe-selecting' : ''}">${items.map(item => {
             const selected = selecting && selection.ids.has(item.id);
@@ -10953,9 +12284,7 @@ function renderQuickWardrobeList() {
             const title = selecting ? (selected ? 'Убрать из выбора' : 'Выбрать') : (item.id === activeId ? 'Снять' : 'Надеть');
             return `
             <div class="iig-wardrobe-card ${item.id === activeId ? 'iig-card-active' : ''}${selected ? ' iig-card-selected' : ''}${item.favorite ? ' iig-card-favorite' : ''}" data-id="${escapeHtml(item.id)}" role="button" tabindex="0" aria-pressed="${pressed}" title="${title}">
-                ${hasItemImage(item)
-                    ? `<img class="iig-wardrobe-card-img" src="${imgSrc(item)}" alt="${escapeHtml(item.name)}" draggable="false">`
-                    : '<div class="iig-wardrobe-card-img iig-card-placeholder"><i class="fa-solid fa-shirt" aria-hidden="true"></i></div>'}
+                ${renderItemCardMedia(item, 'outfit')}
                 <div class="iig-wardrobe-card-body">
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${wardrobeDescribing.has(item.id) ? '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> описываю…' : escapeHtml(WARDROBE_CATEGORIES[item.category] || WARDROBE_CATEGORIES.full)}</div>
@@ -11000,6 +12329,7 @@ function renderQuickWardrobeList() {
 
     const selectedCount = selection.ids.size;
     const off = selectedCount ? '' : 'disabled';
+    const selectedHasImage = [...selection.ids].some(id => hasItemImage(allItems.find(i => i.id === id)));
     const allVisibleSelected = items.length > 0 && items.every(item => selection.ids.has(item.id));
     // «Выбрать несколько»: the bottom dock becomes the actions for the ticked outfits.
     const bulkDock = `
@@ -11014,7 +12344,7 @@ function renderQuickWardrobeList() {
                     <option value="">Категория…</option>
                     ${Object.entries(WARDROBE_CATEGORIES).map(([key, label]) => `<option value="${key}">${escapeHtml(label)}</option>`).join('')}
                 </select>
-                <button type="button" class="menu_button iig-bulk-describe" ${off} title="Описать выбранные через AI"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Описать</button>
+                <button type="button" class="menu_button iig-bulk-describe" ${selectedHasImage ? '' : 'disabled'} title="${selectedHasImage ? 'Описать выбранные с фото через AI' : 'Нет выбранных нарядов с картинкой'}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Описать</button>
                 <button type="button" class="menu_button iig-bulk-delete" ${off} title="Удалить выбранные"><i class="fa-solid fa-trash" aria-hidden="true"></i> Удалить</button>
             </div>
             <div class="iig-bulk-row">
@@ -11088,7 +12418,8 @@ function bindWardrobeDockToggle(content) {
 
 function bindWardrobeKindSwitch(content) {
     content.querySelectorAll('.iig-wardrobe-kind').forEach(button => button.addEventListener('click', () => {
-        iigWardrobeKind = button.dataset.kind === 'hair' ? 'hair' : 'outfit';
+        const k = button.dataset.kind;
+        iigWardrobeKind = ['outfit', 'hair', 'makeup', 'accessory'].includes(k) ? k : 'outfit';
         renderQuickWardrobeList();
     }));
 }
@@ -11108,20 +12439,19 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
     const toolbar = `
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="Поиск причёски" aria-label="Поиск причёски" value="${escapeHtml(iigWardrobeFilter.search)}">
-            <button type="button" class="menu_button iig-wardrobe-add" title="Добавить причёску" aria-label="Добавить причёску"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+            <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить текстовую причёску"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>
+            <button type="button" class="menu_button iig-wardrobe-add" title="Добавить картинку причёски" aria-label="Добавить причёску"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
             <input type="file" class="iig-wardrobe-add-file" accept="image/*" hidden>
         </div>`;
     const body = items.length === 0
         ? `<div class="iig-no-outfits">
                 <i class="fa-solid fa-scissors" aria-hidden="true"></i>
                 <p>${allItems.length === 0 ? 'Причёсок пока нет' : 'Ничего не найдено'}</p>
-                ${allItems.length === 0 ? '<small>Нажмите «+», чтобы добавить картинку причёски</small>' : ''}
+                ${allItems.length === 0 ? '<small>Нажмите «+» или «Текст», чтобы добавить причёску</small>' : ''}
            </div>`
         : `<div class="iig-wardrobe-grid">${items.map(item => `
             <div class="iig-wardrobe-card ${item.id === activeId ? 'iig-card-active' : ''}" data-id="${escapeHtml(item.id)}" role="button" tabindex="0" aria-pressed="${item.id === activeId}" title="${item.id === activeId ? 'Снять' : 'Выбрать'}">
-                ${hasItemImage(item)
-                    ? `<img class="iig-wardrobe-card-img" src="${imgSrc(item)}" alt="${escapeHtml(item.name)}" draggable="false">`
-                    : '<div class="iig-wardrobe-card-img iig-card-placeholder"><i class="fa-solid fa-scissors" aria-hidden="true"></i></div>'}
+                ${renderItemCardMedia(item, 'hairstyle')}
                 <div class="iig-wardrobe-card-body">
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${item.description ? 'с описанием' : 'без описания'}</div>
@@ -11140,7 +12470,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
             <span class="iig-footer-label">Сейчас причёска:</span>
             ${activeItem
                 ? `${hasItemImage(activeItem) ? `<img src="${imgSrc(activeItem)}" alt="">` : ''}
-                   <span class="iig-footer-name">${escapeHtml(activeItem.name)}</span>
+                   <input type="text" class="text_pole iig-footer-name-input" value="${escapeHtml(activeItem.name)}" aria-label="Название причёски">
                    <button type="button" class="menu_button iig-footer-clear" title="Снять" aria-label="Снять причёску"><i class="fa-solid fa-xmark"></i></button>
                    ${wardrobeDockToggleHtml(settings.wardrobeDockCollapsed)}`
                 : '<span class="iig-footer-name iig-footer-empty">своя</span>'}
@@ -11148,7 +12478,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
         ${activeItem ? `
         <div class="iig-wardrobe-description">
             <div class="iig-desc-head">
-                <label for="iig_hair_desc_${escapeHtml(activeItem.id)}"><i class="fa-solid fa-align-left"></i> Описание для промпта:</label>
+                <label for="iig_hair_desc_${escapeHtml(activeItem.id)}"><i class="fa-solid fa-align-left"></i> Описание для промпта (без цвета волос):</label>
                 ${descFormatSwitchHtml(getVisionDescFormat(), ensureItemDescriptions(activeItem).descriptions)}
             </div>
             <textarea id="iig_hair_desc_${escapeHtml(activeItem.id)}" class="text_pole iig-hair-desc" rows="3" placeholder="Описание причёски, которое будет передано в промпт">${escapeHtml(getItemDescription(activeItem, getVisionDescFormat(), false))}</textarea>
@@ -11168,6 +12498,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
         const wasActive = activeId === itemId;
         setActiveHairstyle(itemId, target);
         renderQuickWardrobeList();
+        updateFloatingButtonBadge();
         const item = settings.hairstyleItems.find(i => i.id === itemId);
         if (item) toastr[wasActive ? 'info' : 'success'](`${wasActive ? 'Снята' : 'Выбрана'} причёска: ${item.name}`, 'Гардероб');
     };
@@ -11184,6 +12515,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
             const name = item().name;
             removeHairstyleItem(itemId);
             renderQuickWardrobeList();
+            updateFloatingButtonBadge();
             toastr.info(`Удалено: ${name}`, 'Гардероб');
         });
         card.querySelector('.iig-card-describe')?.addEventListener('click', async event => {
@@ -11209,10 +12541,28 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
         });
     });
     content.querySelector('.iig-footer-clear')?.addEventListener('click', () => { if (activeId) toggle(activeId); });
+    content.querySelector('.iig-footer-name-input')?.addEventListener('change', event => {
+        if (!activeItem) return;
+        const nextName = event.target.value.trim();
+        if (!nextName) { event.target.value = activeItem.name; return; }
+        activeItem.name = nextName;
+        saveSettings();
+        renderQuickWardrobeList();
+    });
     content.querySelector('.iig-hair-desc')?.addEventListener('blur', event => {
         updateHairstyleItemDescription(activeId, event.target.value);
         saveSettings();
         toastr.info('Описание сохранено', 'Гардероб');
+    });
+    content.querySelector('.iig-wardrobe-add-text')?.addEventListener('click', async () => {
+        const result = await openTextWardrobeItemDialog('hairstyle');
+        if (!result) return;
+        const added = addHairstyleItem(result.name, null, target, result.cardVisual ? { cardVisual: result.cardVisual } : {});
+        if (result.description) updateHairstyleItemDescription(added.id, result.description);
+        setActiveHairstyle(added.id, target);
+        renderQuickWardrobeList();
+        renderHairstyleGrid(target);
+        updateFloatingButtonBadge();
     });
     const addButton = content.querySelector('.iig-wardrobe-add');
     const addInput = content.querySelector('.iig-wardrobe-add-file');
@@ -11233,8 +12583,243 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
     });
 }
 
-/** "+" in the wardrobe: upload an outfit image for the current target (bot, user or RPG character). */
+/** «Макияж» (один активный) and «Аксессуары» (мультивыбор) inside the wardrobe window. */
+function renderQuickCosmeticList(content, target, kindSwitch, kind) {
+    const settings = getSettings();
+    const isMakeup = kind === 'makeup';
+    const rawList = isMakeup ? (settings.makeupItems || []) : (settings.accessoryItems || []);
+    const allItems = rawList.filter(item => (item.target || 'char') === target);
+    const activeItems = isMakeup ? [getActiveMakeupItem(target, settings)].filter(Boolean) : getActiveAccessoryItems(target, settings);
+    const activeIds = new Set(activeItems.map(i => i.id));
+    let focusedItem = isMakeup
+        ? (activeItems[0] || null)
+        : (activeItems.find(i => i.id === iigSelectedAccessoryId[target]) || activeItems[activeItems.length - 1] || null);
+    if (!isMakeup) iigSelectedAccessoryId[target] = focusedItem?.id || null;
+
+    const needle = String(iigWardrobeFilter.search || '').trim().toLowerCase();
+    const items = needle
+        ? allItems.filter(item => String(item.name || '').toLowerCase().includes(needle) || String(item.description || '').toLowerCase().includes(needle))
+        : allItems;
+    const imgSrc = itemImageSrc;
+    const icon = isMakeup ? 'fa-paintbrush' : 'fa-gem';
+
+    const toolbar = `
+        <div class="iig-wardrobe-toolbar">
+            <input type="search" class="text_pole iig-wardrobe-search" placeholder="${isMakeup ? 'Поиск макияжа' : 'Поиск аксессуара'}" aria-label="${isMakeup ? 'Поиск макияжа' : 'Поиск аксессуара'}" value="${escapeHtml(iigWardrobeFilter.search)}">
+            <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить текстом / тегами"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>
+            <button type="button" class="menu_button iig-wardrobe-add" title="Добавить картинкой" aria-label="Добавить"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+            <input type="file" class="iig-wardrobe-add-file" accept="image/*" hidden>
+        </div>`;
+    const body = items.length === 0
+        ? `<div class="iig-no-outfits">
+                <i class="fa-solid ${icon}" aria-hidden="true"></i>
+                <p>${allItems.length === 0 ? (isMakeup ? 'Макияжей пока нет' : 'Аксессуаров пока нет') : 'Ничего не найдено'}</p>
+                ${allItems.length === 0 ? '<small>Нажмите «+» или «Текст», чтобы добавить свой вариант</small>' : ''}
+           </div>`
+        : `<div class="iig-wardrobe-grid">${items.map(item => {
+            const active = activeIds.has(item.id);
+            return `
+            <div class="iig-wardrobe-card ${active ? 'iig-card-active' : ''}" data-id="${escapeHtml(item.id)}" role="button" tabindex="0" aria-pressed="${active}" title="${active ? 'Снять' : 'Выбрать'}">
+                ${renderItemCardMedia(item, kind)}
+                <div class="iig-wardrobe-card-body">
+                    <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
+                    <div class="iig-wardrobe-card-category">${item.description ? 'с описанием' : 'без описания'}</div>
+                </div>
+                ${active ? '<div class="iig-card-check" aria-hidden="true"><i class="fa-solid fa-check"></i></div>' : ''}
+                <div class="iig-card-tools">
+                    ${hasItemImage(item) ? `<button type="button" class="iig-card-tool iig-card-view" title="Открыть картинку / обрезать" aria-label="Открыть картинку ${escapeHtml(item.name)}"><i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i></button>` : ''}
+                    ${hasItemImage(item) ? `<button type="button" class="iig-card-tool iig-card-describe" title="Описать через AI" aria-label="Описать ${escapeHtml(item.name)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
+                    <button type="button" class="iig-card-tool iig-card-delete" title="Удалить" aria-label="Удалить ${escapeHtml(item.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+                </div>
+            </div>`;
+        }).join('')}
+           </div>`;
+    const descPairCosmetic = focusedItem ? ensureItemDescriptions(focusedItem).descriptions : null;
+    const footer = `
+        <div class="iig-wardrobe-dock${focusedItem && settings.wardrobeDockCollapsed ? ' is-collapsed' : ''}">
+        <div class="iig-wardrobe-footer">
+            <span class="iig-footer-label">${isMakeup ? 'Сейчас макияж:' : 'Аксессуары:'}</span>
+            ${focusedItem
+                ? `${hasItemImage(focusedItem) ? `<img src="${imgSrc(focusedItem)}" alt="">` : ''}
+                   <input type="text" class="text_pole iig-footer-name-input" value="${escapeHtml(focusedItem.name)}" aria-label="Название">
+                   <button type="button" class="menu_button iig-footer-clear" title="${isMakeup ? 'Снять макияж' : 'Снять все аксессуары'}" aria-label="Снять"><i class="fa-solid fa-xmark"></i></button>
+                   ${wardrobeDockToggleHtml(settings.wardrobeDockCollapsed)}`
+                : `<span class="iig-footer-name iig-footer-empty">${isMakeup ? 'обычный' : 'ничего'}</span>`}
+        </div>
+        ${!isMakeup && activeItems.length > 0 ? `
+        <div class="iig-active-chips">${activeItems.map(acc => `
+            <span class="iig-active-chip${acc.id === focusedItem?.id ? ' is-focused' : ''}">
+                <button type="button" class="iig-active-chip-select" data-id="${escapeHtml(acc.id)}">${escapeHtml(acc.name)}</button>
+                <button type="button" class="iig-active-chip-remove" data-id="${escapeHtml(acc.id)}" title="Снять ${escapeHtml(acc.name)}" aria-label="Снять ${escapeHtml(acc.name)}">×</button>
+            </span>`).join('')}
+        </div>` : ''}
+        ${focusedItem ? `
+        <div class="iig-wardrobe-description">
+            <div class="iig-desc-head">
+                <label for="iig_cosmetic_desc_${escapeHtml(focusedItem.id)}"><i class="fa-solid fa-align-left"></i> ${isMakeup ? 'Описание макияжа (без цвета глаз/кожи):' : 'Описание аксессуара (без текстур):'}</label>
+                ${descFormatSwitchHtml(getVisionDescFormat(), descPairCosmetic)}
+            </div>
+            <textarea id="iig_cosmetic_desc_${escapeHtml(focusedItem.id)}" class="text_pole iig-cosmetic-desc" rows="3" placeholder="${isMakeup ? 'Теги или описание макияжа...' : 'Теги или описание аксессуара...'}">${escapeHtml(getItemDescription(focusedItem, getVisionDescFormat(), false))}</textarea>
+        </div>` : ''}
+        </div>`;
+
+    content.innerHTML = kindSwitch + toolbar + body + footer;
+    bindWardrobeKindSwitch(content);
+    bindWardrobeToolbar(content);
+    bindWardrobeDockToggle(content);
+    bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
+        setWardrobeDescFormat(format);
+        renderQuickWardrobeList();
+    });
+
+    const toggleItem = itemId => {
+        if (isMakeup) {
+            const wasActive = activeIds.has(itemId);
+            setActiveMakeup(itemId, target);
+            renderQuickWardrobeList();
+            updateFloatingButtonBadge();
+            const item = settings.makeupItems.find(i => i.id === itemId);
+            if (item) toastr[wasActive ? 'info' : 'success'](`${wasActive ? 'Снят' : 'Выбран'} макияж: ${item.name}`, 'Гардероб');
+        } else {
+            const addedNow = toggleActiveAccessory(itemId, target);
+            if (addedNow) iigSelectedAccessoryId[target] = itemId;
+            renderQuickWardrobeList();
+            updateFloatingButtonBadge();
+            const item = settings.accessoryItems.find(i => i.id === itemId);
+            if (item) toastr[addedNow ? 'success' : 'info'](`${addedNow ? 'Надето' : 'Снято'}: ${item.name}`, 'Гардероб');
+        }
+    };
+
+    content.querySelectorAll('.iig-wardrobe-card').forEach(card => {
+        const itemId = card.dataset.id;
+        const findItem = () => rawList.find(i => i.id === itemId);
+        card.querySelector('.iig-card-view')?.addEventListener('click', event => {
+            event.stopPropagation();
+            if (findItem()) editSavedReferenceImage(findItem(), renderQuickWardrobeList);
+        });
+        card.querySelector('.iig-card-delete')?.addEventListener('click', event => {
+            event.stopPropagation();
+            const current = findItem();
+            if (!current || !confirm(`Удалить «${current.name}»?`)) return;
+            const name = current.name;
+            if (isMakeup) removeMakeupItem(itemId);
+            else removeAccessoryItem(itemId);
+            renderQuickWardrobeList();
+            updateFloatingButtonBadge();
+            toastr.info(`Удалено: ${name}`, 'Гардероб');
+        });
+        card.querySelector('.iig-card-describe')?.addEventListener('click', async event => {
+            event.stopPropagation();
+            const button = event.currentTarget;
+            button.disabled = true;
+            button.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>';
+            try {
+                const desc = isMakeup ? await generateMakeupDescription(itemId) : await generateAccessoryDescription(itemId);
+                if (isMakeup) updateMakeupItemDescription(itemId, desc);
+                else updateAccessoryItemDescription(itemId, desc);
+                saveSettings();
+                toastr.success(`Описание готово: ${findItem()?.name || ''}`, 'Гардероб', { timeOut: 4000 });
+                renderQuickWardrobeList();
+            } catch (error) {
+                toastr.error(`Ошибка: ${error.message}`, 'Гардероб');
+                button.disabled = false;
+                button.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>';
+            }
+        });
+        card.addEventListener('click', () => toggleItem(itemId));
+        card.addEventListener('keydown', event => {
+            if (event.target !== card) return;
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleItem(itemId); }
+        });
+    });
+
+    content.querySelectorAll('.iig-active-chip-select').forEach(btn => btn.addEventListener('click', () => {
+        iigSelectedAccessoryId[target] = btn.dataset.id;
+        renderQuickWardrobeList();
+    }));
+    content.querySelectorAll('.iig-active-chip-remove').forEach(btn => btn.addEventListener('click', () => {
+        toggleItem(btn.dataset.id);
+    }));
+    content.querySelector('.iig-footer-clear')?.addEventListener('click', () => {
+        if (isMakeup && focusedItem) toggleItem(focusedItem.id);
+        else if (!isMakeup) {
+            clearActiveAccessories(target);
+            iigSelectedAccessoryId[target] = null;
+            renderQuickWardrobeList();
+            updateFloatingButtonBadge();
+        }
+    });
+    content.querySelector('.iig-footer-name-input')?.addEventListener('change', event => {
+        if (!focusedItem) return;
+        const nextName = event.target.value.trim();
+        if (!nextName) { event.target.value = focusedItem.name; return; }
+        focusedItem.name = nextName;
+        saveSettings();
+        renderQuickWardrobeList();
+    });
+    content.querySelector('.iig-cosmetic-desc')?.addEventListener('blur', event => {
+        if (!focusedItem) return;
+        if (isMakeup) updateMakeupItemDescription(focusedItem.id, event.target.value);
+        else updateAccessoryItemDescription(focusedItem.id, event.target.value);
+        saveSettings();
+        toastr.info('Описание сохранено', 'Гардероб');
+    });
+    content.querySelector('.iig-wardrobe-add-text')?.addEventListener('click', async () => {
+        const result = await openTextWardrobeItemDialog(kind);
+        if (!result) return;
+        const extra = result.cardVisual ? { cardVisual: result.cardVisual } : {};
+        if (isMakeup) {
+            const added = addMakeupItem(result.name, null, target, extra);
+            if (result.description) updateMakeupItemDescription(added.id, result.description);
+            setActiveMakeup(added.id, target);
+        } else {
+            const added = addAccessoryItem(result.name, null, target, extra);
+            if (result.description) updateAccessoryItemDescription(added.id, result.description);
+            toggleActiveAccessory(added.id, target);
+            iigSelectedAccessoryId[target] = added.id;
+        }
+        renderQuickWardrobeList();
+        renderCosmeticGrid(kind, target);
+        updateFloatingButtonBadge();
+    });
+    const addButton = content.querySelector('.iig-wardrobe-add');
+    const addInput = content.querySelector('.iig-wardrobe-add-file');
+    addButton?.addEventListener('click', () => addInput?.click());
+    addInput?.addEventListener('change', async () => {
+        const file = addInput.files?.[0];
+        if (!file) return;
+        try {
+            const resized = await resizeImageBase64(await readLibraryFileAsBase64(file), 512);
+            const fallbackName = isMakeup ? 'Makeup' : 'Accessory';
+            const cleanName = file.name.replace(/\.[^.]+$/, '').trim() || fallbackName;
+            const added = isMakeup ? addMakeupItem(cleanName, resized, target) : addAccessoryItem(cleanName, resized, target);
+            if (!isMakeup) iigSelectedAccessoryId[target] = added.id;
+            toastr.success(`Добавлено: ${added.name}`, 'Гардероб');
+            renderQuickWardrobeList();
+        } catch (error) {
+            toastr.error(`Не удалось добавить: ${error.message}`, 'Гардероб');
+        } finally {
+            addInput.value = '';
+        }
+    });
+}
+
+/** "+" in the wardrobe: upload an outfit image (or create text/symbol outfit) for the current target. */
 function bindWardrobeAdd(container, target) {
+    container.querySelector('.iig-wardrobe-add-text')?.addEventListener('click', async () => {
+        const result = await openTextWardrobeItemDialog('outfit');
+        if (!result) return;
+        const category = iigWardrobeFilter.category in WARDROBE_CATEGORIES ? iigWardrobeFilter.category : 'full';
+        const tags = getSettings().wardrobeTagsVisible !== false && iigWardrobeFilter.tag ? [iigWardrobeFilter.tag] : [];
+        const added = addWardrobeItem(result.name, null, target, category, result.cardVisual ? { cardVisual: result.cardVisual } : {});
+        added.tags = [...tags];
+        if (result.description) updateWardrobeItemDescription(added.id, result.description);
+        setActiveWardrobe(added.id, target);
+        saveSettings();
+        renderQuickWardrobeList();
+        if (!isRpgWardrobeTarget(target)) renderWardrobeGrid(target);
+        updateFloatingButtonBadge();
+    });
     const button = container.querySelector('.iig-wardrobe-add');
     const input = container.querySelector('.iig-wardrobe-add-file');
     button?.addEventListener('click', () => input?.click());
@@ -11605,13 +13190,15 @@ async function buildWardrobeExport(settings = getSettings()) {
             exportedAt: new Date().toISOString(),
             wardrobeItems: (settings.wardrobeItems || []).map(pack),
             hairstyleItems: (settings.hairstyleItems || []).map(pack),
+            makeupItems: (settings.makeupItems || []).map(pack),
+            accessoryItems: (settings.accessoryItems || []).map(pack),
         },
     };
 }
 
 async function exportWardrobeToFile() {
     const { data, missing } = await buildWardrobeExport();
-    if (!data.wardrobeItems.length && !data.hairstyleItems.length) {
+    if (!data.wardrobeItems.length && !data.hairstyleItems.length && !data.makeupItems.length && !data.accessoryItems.length) {
         toastr.info('Гардероб пуст: экспортировать нечего', 'Гардероб');
         return;
     }
@@ -11623,7 +13210,7 @@ async function exportWardrobeToFile() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    toastr.success(`Экспортировано: нарядов ${data.wardrobeItems.length}, причёсок ${data.hairstyleItems.length}${missing ? ` (без картинки: ${missing})` : ''}`, 'Гардероб');
+    toastr.success(`Экспортировано: нарядов ${data.wardrobeItems.length}, причёсок ${data.hairstyleItems.length}, макияжа ${data.makeupItems.length}, аксессуаров ${data.accessoryItems.length}${missing ? ` (без картинки: ${missing})` : ''}`, 'Гардероб');
 }
 
 const WARDROBE_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -11632,13 +13219,15 @@ const WARDROBE_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 function sanitizeImportedWardrobeItem(raw, kind) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const target = String(raw.target || 'char');
-    const targetOk = kind === 'hair' ? ['char', 'user'].includes(target) : /^(char|user|rpg:[^\s<>"'`]{1,120})$/.test(target);
+    const targetOk = kind === 'outfit' ? /^(char|user|rpg:[^\s<>"'`]{1,120})$/.test(target) : ['char', 'user'].includes(target);
     if (!targetOk) return null;
     const imageData = typeof raw.imageData === 'string' && raw.imageData.length > 16 && WARDROBE_BASE64_RE.test(raw.imageData) ? raw.imageData : null;
-    const prefix = kind === 'hair' ? 'hair_' : 'ward_';
+    const prefixMap = { outfit: 'ward_', hair: 'hair_', makeup: 'makeup_', accessory: 'acc_' };
+    const defaultNameMap = { outfit: 'Outfit', hair: 'Hairstyle', makeup: 'Makeup', accessory: 'Accessory' };
+    const prefix = prefixMap[kind] || 'ward_';
     const item = {
         id: typeof raw.id === 'string' && /^[\w-]{1,100}$/.test(raw.id) ? raw.id : `${prefix}${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-        name: String(raw.name || (kind === 'hair' ? 'Hairstyle' : 'Outfit')).slice(0, 200),
+        name: String(raw.name || defaultNameMap[kind] || 'Item').slice(0, 200),
         imageData,
         description: String(raw.description || ''),
         target,
@@ -11647,6 +13236,16 @@ function sanitizeImportedWardrobeItem(raw, kind) {
     if (raw.descriptions && typeof raw.descriptions === 'object') {
         item.descriptions = { banana: String(raw.descriptions.banana || ''), novelai: String(raw.descriptions.novelai || '') };
     }
+    if (raw.cardVisual && typeof raw.cardVisual === 'object' && !Array.isArray(raw.cardVisual)) {
+        item.cardVisual = {
+            kind: String(raw.cardVisual.kind || kind).slice(0, 32),
+            slug: String(raw.cardVisual.slug || '').slice(0, 64),
+            emoji: String(raw.cardVisual.emoji || '').slice(0, 12),
+            palette: Array.isArray(raw.cardVisual.palette) ? raw.cardVisual.palette.slice(0, 4).map(c => String(c || '').slice(0, 32)) : [],
+            subtitle: String(raw.cardVisual.subtitle || '').slice(0, 80),
+        };
+    }
+    if (raw.isStarter === true) item.isStarter = true;
     if (kind === 'outfit') {
         item.category = Object.hasOwn(WARDROBE_CATEGORIES, String(raw.category)) ? String(raw.category) : 'full';
         item.tags = normalizeWardrobeTags(raw.tags);
@@ -11667,7 +13266,7 @@ function sanitizeImportedWardrobeItem(raw, kind) {
 }
 
 /**
- * Adds the outfits / hairstyles of an export file. Items whose id is already in the wardrobe are skipped, so
+ * Adds the outfits / hairstyles / makeup / accessories of an export file. Items whose id is already in the wardrobe are skipped, so
  * importing the same backup twice changes nothing. Pictures land in settings first (safe), then move into files.
  */
 async function importWardrobeFromFile(file) {
@@ -11677,17 +13276,25 @@ async function importWardrobeFromFile(file) {
     const settings = getSettings();
     if (!Array.isArray(settings.wardrobeItems)) settings.wardrobeItems = [];
     if (!Array.isArray(settings.hairstyleItems)) settings.hairstyleItems = [];
+    if (!Array.isArray(settings.makeupItems)) settings.makeupItems = [];
+    if (!Array.isArray(settings.accessoryItems)) settings.accessoryItems = [];
     const known = new Set(getWardrobeImageItems(settings).map(item => item.id));
     let added = 0;
     let skipped = 0;
     let invalid = 0;
-    for (const [list, kind] of [[data.wardrobeItems, 'outfit'], [Array.isArray(data.hairstyleItems) ? data.hairstyleItems : [], 'hair']]) {
+    const lists = [
+        [data.wardrobeItems, 'outfit', settings.wardrobeItems],
+        [Array.isArray(data.hairstyleItems) ? data.hairstyleItems : [], 'hair', settings.hairstyleItems],
+        [Array.isArray(data.makeupItems) ? data.makeupItems : [], 'makeup', settings.makeupItems],
+        [Array.isArray(data.accessoryItems) ? data.accessoryItems : [], 'accessory', settings.accessoryItems],
+    ];
+    for (const [list, kind, targetArr] of lists) {
         for (const raw of list) {
             const item = sanitizeImportedWardrobeItem(raw, kind);
             if (!item) { invalid++; continue; }
             if (known.has(item.id)) { skipped++; continue; }
             known.add(item.id);
-            (kind === 'hair' ? settings.hairstyleItems : settings.wardrobeItems).push(item);
+            targetArr.push(item);
             added++;
         }
     }
@@ -11914,6 +13521,7 @@ async function refreshExtensionStylesheet() {
     const context = SillyTavern.getContext();
     refreshExtensionStylesheet();
     getSettings();
+    seedStarterCosmetics(getSettings());
 
     context.eventSource.on(context.event_types.APP_READY, () => {
         syncUserPersonaFromChat();

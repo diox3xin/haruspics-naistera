@@ -1902,12 +1902,13 @@ body.iig-mode-inline .mes_text .iig-image-wrapper {
 /* ===== NPC: text buttons are not 28px icon squares ===== */
 #iig_npc_list .menu_button.iig-npc-text-btn { width: auto; height: auto; min-height: 30px; padding: 4px 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px !important; }
 
-/* ===== Wardrobe window: Одежда / Причёски ===== */
-.iig-wardrobe-kinds { display: flex; gap: 6px; margin-bottom: 10px; }
-.iig-wardrobe-kind { all: unset; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; border-radius: 9px; cursor: pointer; font-size: 14px; color: inherit; opacity: .7; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .1); }
+/* ===== Wardrobe window: Одежда / Причёски / Макияж / Аксессуары ===== */
+.iig-wardrobe-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 10px; }
+.iig-wardrobe-kind { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; padding: 0 6px; border-radius: 9px; cursor: pointer; font-size: 13px; color: inherit; opacity: .72; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .iig-wardrobe-kind:hover { opacity: 1; }
 .iig-wardrobe-kind.iig-active { opacity: 1; color: var(--iig-accent); border-color: color-mix(in srgb, var(--iig-accent) 60%, transparent); background: color-mix(in srgb, var(--iig-accent) 12%, transparent); }
 .iig-wardrobe-kind:focus-visible { outline: 2px solid var(--iig-accent); outline-offset: 2px; }
+.iig-kind-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1; background: var(--iig-accent); color: #161014; }
 
 /* ===== Phones ===== */
 @media (max-width: 600px) {
@@ -1919,7 +1920,8 @@ body.iig-mode-inline .mes_text .iig-image-wrapper {
     .iig-select-wrap { flex: 1 1 100%; min-width: 0; }
     .iig-profiles-describe-controls { align-items: stretch; }
     .iig-profile-describe-row > .menu_button { flex: 1 1 100%; justify-content: center; }
-    .iig-wardrobe-kind { height: 38px; }
+    .iig-wardrobe-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .iig-wardrobe-kind { height: 38px; font-size: 13.5px; }
 }
 
 /* Main settings tabs: even 2×2 on phones instead of 3 + 1 with a cut label */
@@ -2455,4 +2457,288 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
 .iig-style-dialog-primary {
     border-color: var(--iig-accent) !important;
     background: rgba(255, 182, 193, 0.16) !important;
+}
+
+/* ===== Compact 2-column API & Prompt Gen layout ===== */
+.iig-api-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+    margin-top: 6px;
+}
+.iig-api-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+.iig-api-field > label {
+    font-size: 12px;
+    color: #c5bcbc;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.iig-api-field > select,
+.iig-api-field > input {
+    width: 100% !important;
+    min-width: 0;
+    margin: 0 !important;
+    box-sizing: border-box;
+}
+.iig-api-span-2 {
+    grid-column: span 2;
+}
+.iig-api-inline-pair {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.iig-api-inline-pair input {
+    flex: 1;
+    min-width: 0;
+}
+.iig-api-checkbox-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin: 4px 0;
+}
+.iig-compact-btn {
+    width: auto !important;
+    padding: 5px 10px !important;
+    white-space: nowrap;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.iig-temp-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.iig-temp-hint {
+    font-size: 11px;
+    color: var(--iig-accent);
+    font-weight: 500;
+}
+.iig-temp-reset {
+    padding: 5px 8px !important;
+    flex-shrink: 0;
+}
+@media (max-width: 600px) {
+    .iig-api-grid { grid-template-columns: 1fr; }
+    .iig-api-span-2 { grid-column: auto; }
+}
+
+/* ===== HTML/SVG preset cards for makeup, hairstyles & accessories ===== */
+.iig-visual-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: stretch;
+    padding: 6px;
+    box-sizing: border-box;
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.28));
+    overflow: hidden;
+}
+.iig-visual-card.is-compact {
+    width: 100%;
+    height: 100%;
+    padding: 4px;
+    aspect-ratio: auto;
+}
+.iig-visual-svg {
+    width: 100%;
+    height: auto;
+    flex: 1;
+    min-height: 0;
+    display: block;
+    border-radius: 8px;
+}
+.iig-visual-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 4px 2px 1px;
+    font-size: 10.5px;
+    color: rgba(255, 240, 244, 0.85);
+}
+.iig-visual-caption > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.iig-visual-card.is-compact .iig-visual-caption {
+    display: none;
+}
+.iig-visual-swatches {
+    display: inline-flex;
+    gap: 3px;
+    flex-shrink: 0;
+}
+.iig-visual-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+/* ===== Active accessory chips & inline rename input in wardrobe dock ===== */
+.iig-active-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 4px 0 6px;
+}
+.iig-active-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 12px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.iig-active-chip.is-focused {
+    border-color: var(--iig-accent);
+    background: color-mix(in srgb, var(--iig-accent) 16%, transparent);
+}
+.iig-active-chip-select,
+.iig-active-chip-remove {
+    all: unset;
+    cursor: pointer;
+    color: inherit;
+    line-height: 1.2;
+}
+.iig-active-chip-remove {
+    opacity: 0.7;
+    padding-left: 2px;
+    font-weight: 700;
+}
+.iig-active-chip-remove:hover { opacity: 1; color: #ff8599; }
+.iig-footer-name-input {
+    flex: 1;
+    min-width: 0;
+    margin: 0 !important;
+    padding: 4px 8px !important;
+    font-size: 13px !important;
+    min-height: 28px !important;
+}
+.iig-wardrobe-add-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 9px !important;
+    width: auto !important;
+    white-space: nowrap;
+}
+
+/* ===== Image-less cards: Emoji / Centered Title + Creation Dialog ===== */
+.iig-emoji-card {
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 35%, rgba(255, 182, 193, 0.22), rgba(26, 20, 26, 0.9));
+}
+.iig-emoji-glyph {
+    font-size: 42px;
+    line-height: 1;
+    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.4));
+}
+.iig-emoji-card.is-compact .iig-emoji-glyph {
+    font-size: 30px;
+}
+.iig-title-card {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px;
+    text-align: center;
+    box-sizing: border-box;
+    background: linear-gradient(155deg, rgba(255, 182, 193, 0.14), rgba(28, 22, 28, 0.92));
+}
+.iig-title-card.is-compact {
+    width: 100%;
+    height: 100%;
+    padding: 6px;
+    aspect-ratio: auto;
+}
+.iig-title-card-label {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: #f4e6ea;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.iig-title-card.is-compact .iig-title-card-label {
+    font-size: 11px;
+    -webkit-line-clamp: 3;
+}
+.iig-ti-visual-modes {
+    display: flex;
+    gap: 6px;
+}
+.iig-ti-none {
+    width: auto;
+    padding: 4px 10px;
+    font-size: 12px;
+}
+.iig-ti-emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 4px;
+}
+.iig-ti-pick-emoji {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    border-radius: 8px;
+    font-size: 20px;
+    cursor: pointer;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.iig-ti-svg-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+}
+.iig-ti-pick-svg {
+    all: unset;
+    box-sizing: border-box;
+    display: block;
+    border-radius: 8px;
+    padding: 3px;
+    cursor: pointer;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.iig-ti-pick-svg svg {
+    width: 100%;
+    height: 52px;
+    display: block;
+    border-radius: 6px;
+}
+.iig-ti-none.is-selected,
+.iig-ti-pick-emoji.is-selected,
+.iig-ti-pick-svg.is-selected {
+    border-color: var(--iig-accent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--iig-accent) 45%, transparent);
+    background: rgba(255, 182, 193, 0.14);
 }

@@ -1173,11 +1173,26 @@ async function fetchNaisteraModels() {
             name: String(model.name || model.id),
             references: model.references !== false,
             negativePrompt: model.negative_prompt === true,
+            available: model.available !== false,
+            quota: model.quota && typeof model.quota === 'object' ? model.quota : null,
+            parameters: model.parameters && typeof model.parameters === 'object' ? model.parameters : null,
         }));
 
     naisteraModelCatalog = new Map(models.map(model => [model.id, model]));
     iigLog('INFO', `Naistera models loaded: ${models.length}`);
     return models.map(model => model.id);
+}
+
+function formatNaisteraModelLabel(id) {
+    const info = naisteraModelCatalog.get(id);
+    if (!info) return id;
+    const base = String(info.name || id);
+    if (info.available === false) return `${base} (нет доступа)`;
+    const q = info.quota;
+    if (q && Number.isFinite(Number(q.remaining)) && Number.isFinite(Number(q.limit)) && Number(q.limit) > 0) {
+        return `${base} (${Number(q.remaining)}/${Number(q.limit)})`;
+    }
+    return base;
 }
 
 async function fetchUserAvatars() {
@@ -5054,7 +5069,11 @@ async function collectReferenceImages(prompt) {
     // Who is in the picture? A bot/persona is included when its name (or one of its profile names) is mentioned
     // in the prompt, or when «Всегда отправлять» is on. Their face, appearance text, outfit and hairstyle all follow
     // this decision, so people who are not in the scene do not take reference slots.
-    const textOnly = ['novelai', 'novelai-direct'].includes(settings.apiType);
+    const isNaisteraNovelAI = settings.apiType === 'naistera'
+        && (typeof isNaisteraNovelAIModel === 'function'
+            ? isNaisteraNovelAIModel(settings.naisteraModel)
+            : /^novelai(?:-|$)/i.test(String(settings.naisteraModel || '').trim()));
+    const textOnly = ['novelai', 'novelai-direct'].includes(settings.apiType) || isNaisteraNovelAI;
     const useNaisteraRefs = settings.apiType === 'naistera';
     // «Всегда отправлять аватар» is about pictures; NovelAI gets no pictures, so there a bot/persona is added
     // only when the prompt mentions them (otherwise e.g. the bot's tags leak into a "2girls" scene without him).
@@ -5129,7 +5148,7 @@ async function collectReferenceImages(prompt) {
     if (includeUser && userLibrary.refs.length > 0) faceRefs.push(...userLibrary.refs);
 
     // RPG character face refs (NovelAI receives text descriptions only)
-    if (!['novelai', 'novelai-direct'].includes(settings.apiType) && rpgRefs.refs.length > 0) {
+    if (!textOnly && rpgRefs.refs.length > 0) {
         faceRefs.push(...rpgRefs.refs);
         iigLog('INFO', `Face refs: ${rpgRefs.refs.length} RPG character(s) added`);
     }
@@ -5196,7 +5215,7 @@ async function collectReferenceImages(prompt) {
 
     // ===== STEP 2: Collect clothing references =====
 
-    const textOnlyProvider = ['novelai', 'novelai-direct'].includes(settings.apiType);
+    const textOnlyProvider = textOnly;
     const wardrobeMode = settings.wardrobeSendMode || 'both';
     // Tags for NovelAI, text for the other APIs (the other one when that one is empty).
     const pushOutfit = (name, outfit) => {
@@ -5285,7 +5304,7 @@ async function collectReferenceImages(prompt) {
 
     // Both NovelAI routes are text-only. Do not drop outfit
     // descriptions just because the four image slots are already full.
-    if (['novelai', 'novelai-direct'].includes(settings.apiType)) {
+    if (textOnly) {
         return {
             imageRefs: [],
             textOnlyClothing: [...textOnlyClothing, ...clothingRefs.filter(ref => ref.description && ref.type === 'clothing').map(ref => ({
@@ -5572,22 +5591,35 @@ async function generateImageNaistera(prompt, style, refData, options = {}) {
     const { imageRefs = [], textOnlyClothing = [], textDirectives = [] } = refData || {};
 
     const promptParts = [];
-    // sillyimages sends NovelAI styles as ordinary prompt text, while other
-    // Naistera models receive the explicit style marker.
-    if (style) promptParts.push(isNaisteraNovelAIModel(model) ? style : `[Style: ${style}]`);
-    if (descriptionMode === 'as-is') {
-        promptParts.push(...textDirectives);
-        for (const clothing of textOnlyClothing) {
-            promptParts.push(`[CLOTHING: ${clothing.charName || 'Character'} is wearing: ${clothing.description || ''}]`);
+    const useNovelAICaptions = isNaisteraNovelAIModel(model)
+        && descriptionMode !== 'none'
+        && typeof buildNovelAICaptions === 'function'
+        && ((refData?.people?.length || 0) > 0 || (refData?.personTags?.length || 0) > 0 || String(prompt || '').includes('|'));
+    if (useNovelAICaptions) {
+        const captions = buildNovelAICaptions(prompt, refData);
+        const baseLine = [style, ...textDirectives, ...captions.base].filter(Boolean).join(', ');
+        const combined = captions.characters.length > 0
+            ? [baseLine, ...captions.characters].filter(Boolean).join(' | ')
+            : baseLine;
+        if (combined) promptParts.push(combined);
+    } else {
+        // sillyimages sends NovelAI styles as ordinary prompt text, while other
+        // Naistera models receive the explicit style marker.
+        if (style) promptParts.push(isNaisteraNovelAIModel(model) ? style : `[Style: ${style}]`);
+        if (descriptionMode === 'as-is') {
+            promptParts.push(...textDirectives);
+            for (const clothing of textOnlyClothing) {
+                promptParts.push(`[CLOTHING: ${clothing.charName || 'Character'} is wearing: ${clothing.description || ''}]`);
+            }
         }
+        if (descriptionMode === 'character-prompt') {
+            const descriptions = [...textDirectives, ...textOnlyClothing]
+                .map(formatNaisteraDescription)
+                .filter(Boolean);
+            if (descriptions.length > 0) promptParts.push(`[CHARACTER DESCRIPTIONS]\n${descriptions.join('\n')}`);
+        }
+        promptParts.push(prompt);
     }
-    if (descriptionMode === 'character-prompt') {
-        const descriptions = [...textDirectives, ...textOnlyClothing]
-            .map(formatNaisteraDescription)
-            .filter(Boolean);
-        if (descriptions.length > 0) promptParts.push(`[CHARACTER DESCRIPTIONS]\n${descriptions.join('\n')}`);
-    }
-    promptParts.push(prompt);
 
 
     // «Случайный формат» is already applied in generateImageWithRetry (options.aspectRatio).
@@ -5616,7 +5648,7 @@ async function generateImageNaistera(prompt, style, refData, options = {}) {
     else if (preset) iigLog('WARN', `Naistera: preset "${preset}" is not one of ${NAISTERA_PRESETS.join(', ')}, not sent`);
 
     const sendRefs = imageRefs.length > 0 && modelInfo?.references !== false && !options._noRefs && !naisteraNoRefModels.has(model);
-    const refsDropped = imageRefs.length > 0 && (options._noRefs || naisteraNoRefModels.has(model));
+    const refsDropped = imageRefs.length > 0 && (options._noRefs || naisteraNoRefModels.has(model) || modelInfo?.references === false);
     if (refsDropped && descriptionMode !== 'none') {
         // References break this model today: outfit / hairstyle descriptions go into the prompt instead.
         const lines = imageRefs.filter(ref => ref.type !== 'face' && ref.description).map(ref => `[${ref.type === 'hairstyle' ? 'HAIRSTYLE' : 'CLOTHING'} for ${ref.name}: ${ref.description}]`);
@@ -11245,7 +11277,7 @@ function bindSettingsEvents() {
                 bucket: 'naistera',
                 selectedValue: normalizeNaisteraModel(s.naisteraModel),
                 placeholder: 'Выберите модель',
-                getLabel: id => naisteraModelCatalog.get(id)?.name || id,
+                getLabel: formatNaisteraModelLabel,
             });
         }
 
@@ -11290,7 +11322,7 @@ function bindSettingsEvents() {
             bucket: 'naistera',
             selectedValue: settings.naisteraModel,
             placeholder: 'Выберите модель',
-            getLabel: id => naisteraModelCatalog.get(id)?.name || id,
+            getLabel: formatNaisteraModelLabel,
         });
     });
 
@@ -11301,16 +11333,20 @@ function bindSettingsEvents() {
             const models = await fetchModels();
             const select = document.getElementById('iig_naistera_model');
             const current = normalizeNaisteraModel(settings.naisteraModel);
+            const currentInfo = current ? naisteraModelCatalog.get(current) : null;
+            const preferred = (!current || currentInfo?.available === false)
+                ? (models.find(id => naisteraModelCatalog.get(id)?.available !== false) || models[0] || current)
+                : current;
             populateModelSelect(select, models, {
                 bucket: 'naistera',
-                selectedValue: current,
+                selectedValue: preferred,
                 placeholder: '-- Выберите модель --',
-                getLabel: id => naisteraModelCatalog.get(id)?.name || id,
+                getLabel: formatNaisteraModelLabel,
             });
-            if (!current && models.length > 0) {
-                const firstVal = select?.querySelector('option[value]:not([value=""])')?.value || models[0];
-                settings.naisteraModel = firstVal;
-                if (select) select.value = firstVal;
+            if (preferred && preferred !== current) {
+                const picked = select?.value || preferred;
+                settings.naisteraModel = picked;
+                if (select) select.value = picked;
                 saveSettings();
             }
             toastr.success(`Найдено моделей Naistera: ${models.length}`, 'Генерация картинок');

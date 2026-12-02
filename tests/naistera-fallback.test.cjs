@@ -37,7 +37,8 @@ const context = vm.createContext({
     },
 });
 vm.runInContext([
-    'const naisteraModelCatalog = new Map([["nano-banana-2-lite", { id: "nano-banana-2-lite", references: true, negativePrompt: false }], ["novelai-v5", { id: "novelai-v5", references: false, negativePrompt: true }]]);',
+    'const naisteraModelCatalog = new Map([["nano-banana-2-lite", { id: "nano-banana-2-lite", name: "Nano Banana 2 Lite", references: true, negativePrompt: false, available: false }], ["novelai-v4.5", { id: "novelai-v4.5", name: "NovelAI V4.5", references: false, negativePrompt: true, available: true, quota: { remaining: 99, limit: 100 } }], ["novelai-v5", { id: "novelai-v5", name: "NovelAI V5", references: false, negativePrompt: true, available: false }], ["no-ref-model", { id: "no-ref-model", name: "NoRef", references: false, negativePrompt: false, available: true }]]);',
+    grab('formatNaisteraModelLabel'),
     grab('normalizeNaisteraEndpoint'), grab('normalizeNaisteraModel'), grab('getNaisteraModelInfo'), grab('isNaisteraNovelAIModel'),
     grab('normalizeNaisteraCharacterDescriptionsMode'), grab('formatNaisteraDescription'), grab('normalizeReturnedImage'), grab('extractNaisteraDataUrl'),
     grabConst('NAISTERA_ASPECT_RATIOS'), grab('nearestAspectRatio'), grab('describeNaisteraRequest'),
@@ -175,4 +176,20 @@ test('every picture request passes through the format check', () => {
     assert.match(head, /refData = await normalizeReferenceImages\(refData\);/);
     const refgen = source.slice(source.indexOf('async function generateReferenceImage('), source.indexOf('async function generateReferenceImage(') + 800);
     assert.match(refgen, /normalizeReferenceImages\(\{ imageRefs: buildRefGenImageRefs\(state\)/);
+});
+
+test('formatNaisteraModelLabel marks availability and remaining quota', () => {
+    assert.equal(context.formatNaisteraModelLabel('novelai-v4.5'), 'NovelAI V4.5 (99/100)');
+    assert.equal(context.formatNaisteraModelLabel('nano-banana-2-lite'), 'Nano Banana 2 Lite (нет доступа)');
+    assert.equal(context.formatNaisteraModelLabel('no-ref-model'), 'NoRef');
+    assert.equal(context.formatNaisteraModelLabel('unknown-id'), 'unknown-id');
+});
+
+test('model with references: false converts imageRefs descriptions to text instead of dropping them', async () => {
+    reset({ naisteraModel: 'no-ref-model' });
+    answers = [ok()];
+    await context.generateImageNaistera('Hero in a cafe', '', { imageRefs: refs, textDirectives: [], textOnlyClothing: [] }, {});
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.reference_objects, undefined);
+    assert.match(calls[0].body.prompt, /\[CLOTHING for Hero: white striped shirt\]/);
 });

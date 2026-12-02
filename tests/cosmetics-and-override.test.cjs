@@ -360,3 +360,44 @@ test('seedStarterCosmetics seeds 6+6+6 per target once and never resurrects dele
     assert.equal(secondRun, 0);
     assert.equal(s.makeupItems.some(i => i.id.endsWith('_smoky')), false);
 });
+
+test('naistera + novelai-v4.5 collects outfits & cosmetics as clean NovelAI | captions with zero imageRefs', async () => {
+    const naisteraSettings = {
+        apiType: 'naistera',
+        naisteraModel: 'novelai-v4.5',
+        wardrobeSendMode: 'both',
+        autoDetectNames: true,
+        wardrobeDescFormat: 'novelai',
+        userAvatarFile: 'helena.png',
+        characterProfiles: {
+            characters: { 'avatar:ivan.png': { appearance: 'short black hair, brown eyes' } },
+            users: { 'avatar:helena.png': { appearance: 'long pink hair, green eyes' } },
+        },
+        wardrobeItems: [
+            { id: 'w_ivan', name: 'Coat', target: 'char', imageData: 'iVBORw0KGgoAAA=', descriptions: { novelai: 'black trench coat', banana: 'coat' } },
+            { id: 'w_hel', name: 'Dress', target: 'user', imageData: 'iVBORw0KGgoAAA=', descriptions: { novelai: 'blue summer dress', banana: 'dress' } },
+        ],
+        hairstyleItems: [
+            { id: 'h_hel', name: 'Bun', target: 'user', imageData: null, descriptions: { novelai: 'messy hair bun', banana: 'bun' } },
+        ],
+        accessoryItems: [
+            { id: 'a_hel', name: 'Choker', target: 'user', imageData: null, descriptions: { novelai: 'black choker', banana: 'choker' } },
+        ],
+        activeWardrobeChar: 'w_ivan',
+        activeWardrobeUser: 'w_hel',
+        activeHairstyleUser: 'h_hel',
+        activeAccessoriesUser: ['a_hel'],
+    };
+    const { context } = createCoreContext({ settings: naisteraSettings });
+    const prompt = 'night street | 1boy, Ivan, walking | 1girl, Helena, smiling';
+    const refData = await context.collectReferenceImages(prompt);
+    assert.equal(refData.imageRefs.length, 0);
+    assert.equal(refData.textOnlyClothing.length, 2);
+    assert.equal(refData.people.length, 2);
+
+    const captions = context.buildNovelAICaptions(prompt, refData);
+    assert.equal(captions.characters.length, 2);
+    assert.match(captions.characters[0], /black trench coat/);
+    assert.match(captions.characters[1], /pink hair, green eyes, messy hair bun, black choker, blue summer dress/);
+    assert.doesNotMatch(captions.characters[1], /\[CLOTHING:|\[USER APPEARANCE\]/);
+});

@@ -11946,8 +11946,11 @@ function bindSettingsEvents() {
     });
 
     // NPC
-    document.getElementById('iig_npc_add')?.addEventListener('click', () => {
-        const nameInp    document.getElementById('iig_npc_add')?.addEventListener('click', () => openNpcCreateDialog()););
+    document.getElementById('iig_npc_add')?.addEventListener('click', () => openNpcCreateDialog());
+
+    // ===== PRESETS =====
+    const syncApiPresetUI = () => {
+        const s = getSettings();
         const endpointEl = document.getElementById('iig_endpoint');
         const apiKeyEl = document.getElementById('iig_api_key');
         const apiTypeEl = document.getElementById('iig_api_type');

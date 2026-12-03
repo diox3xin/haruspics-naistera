@@ -12452,6 +12452,7 @@ function renderQuickWardrobeList() {
     const selecting = selection.active;
 
     const toolbar = `
+        ${wardrobeCardSizeControlHtml(settings)}
         <div class="iig-wardrobe-sticky-tools">
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="Поиск по названию и описанию" aria-label="Поиск одежды" value="${escapeHtml(iigWardrobeFilter.search)}">
@@ -12491,7 +12492,6 @@ function renderQuickWardrobeList() {
             <button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag ? '' : ' is-active'}" data-tag="" aria-pressed="${!iigWardrobeFilter.tag}">все</button>
             ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase()}">#${escapeHtml(tag)}</button>`).join('')}
         </div>` : ''}
-        ${wardrobeCardSizeControlHtml(settings)}
         </div>`;
 
     const body = items.length === 0
@@ -12662,6 +12662,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
     const imgSrc = itemImageSrc;
 
     const toolbar = `
+        ${wardrobeCardSizeControlHtml(settings)}
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="Поиск причёски" aria-label="Поиск причёски" value="${escapeHtml(iigWardrobeFilter.search)}">
             <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить текстовую причёску"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>
@@ -12833,6 +12834,7 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
     const icon = isMakeup ? 'fa-paintbrush' : 'fa-gem';
 
     const toolbar = `
+        ${wardrobeCardSizeControlHtml(settings)}
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="${isMakeup ? 'Поиск макияжа' : 'Поиск аксессуара'}" aria-label="${isMakeup ? 'Поиск макияжа' : 'Поиск аксессуара'}" value="${escapeHtml(iigWardrobeFilter.search)}">
             <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить текстом / тегами"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>

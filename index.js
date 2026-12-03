@@ -12491,6 +12491,7 @@ function renderQuickWardrobeList() {
             <button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag ? '' : ' is-active'}" data-tag="" aria-pressed="${!iigWardrobeFilter.tag}">все</button>
             ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase()}">#${escapeHtml(tag)}</button>`).join('')}
         </div>` : ''}
+        ${wardrobeCardSizeControlHtml(settings)}
         </div>`;
 
     const body = items.length === 0
@@ -12577,6 +12578,7 @@ function renderQuickWardrobeList() {
         </div>`;
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
+    bindWardrobeCardSizeControl(content);
     bindWardrobeKindSwitch(content);
     bindWardrobeToolbar(content);
     bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
@@ -12663,7 +12665,8 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
             <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить текстовую причёску"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>
             <button type="button" class="menu_button iig-wardrobe-add" title="Добавить картинку причёски" aria-label="Добавить причёску"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
             <input type="file" class="iig-wardrobe-add-file" accept="image/*" hidden>
-        </div>`;
+        </div>
+        ${wardrobeCardSizeControlHtml(settings)}`;
     const body = items.length === 0
         ? `<div class="iig-no-outfits">
                 <i class="fa-solid fa-scissors" aria-hidden="true"></i>
@@ -12707,6 +12710,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
         </div>`;
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
+    bindWardrobeCardSizeControl(content);
     bindWardrobeKindSwitch(content);
     bindWardrobeToolbar(content);
     bindWardrobeDockToggle(content);
@@ -12830,7 +12834,8 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
             <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить текстом / тегами"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>
             <button type="button" class="menu_button iig-wardrobe-add" title="Добавить картинкой" aria-label="Добавить"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
             <input type="file" class="iig-wardrobe-add-file" accept="image/*" hidden>
-        </div>`;
+        </div>
+        ${wardrobeCardSizeControlHtml(settings)}`;
     const body = items.length === 0
         ? `<div class="iig-no-outfits">
                 <i class="fa-solid ${icon}" aria-hidden="true"></i>
@@ -12885,6 +12890,7 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
         </div>`;
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
+    bindWardrobeCardSizeControl(content);
     bindWardrobeKindSwitch(content);
     bindWardrobeToolbar(content);
     bindWardrobeDockToggle(content);
@@ -13112,7 +13118,43 @@ function sortWardrobeItems(items, sort = 'added') {
         .map(entry => entry.item);
 }
 
+function getWardrobeCardSize(settings = getSettings()) {
+    const size = Number(settings.wardrobeCardSize);
+    return Number.isFinite(size) ? Math.min(184, Math.max(88, Math.round(size / 8) * 8)) : 112;
+}
+
+function wardrobeCardSizeControlHtml(settings = getSettings()) {
+    const size = getWardrobeCardSize(settings);
+    return `<label class="iig-wardrobe-size-control">
+        <span class="iig-wardrobe-size-label"><i class="fa-solid fa-grip" aria-hidden="true"></i> Размер карточек</span>
+        <input class="iig-wardrobe-card-size" type="range" min="88" max="184" step="8" value="${size}" aria-label="Размер карточек гардероба">
+        <output class="iig-wardrobe-size-value">${size}</output>
+    </label>`;
+}
+
+function applyWardrobeCardSize(container, size = getWardrobeCardSize()) {
+    const safeSize = Math.min(184, Math.max(88, Number(size) || 112));
+    container.querySelectorAll('.iig-wardrobe-grid').forEach(grid => {
+        grid.style.setProperty('--iig-wardrobe-card-min', `${safeSize}px`);
+    });
+    const output = container.querySelector('.iig-wardrobe-size-value');
+    if (output) output.value = `${safeSize}`;
+}
+
+function bindWardrobeCardSizeControl(container) {
+    const slider = container.querySelector('.iig-wardrobe-card-size');
+    if (!slider) return;
+    applyWardrobeCardSize(container, slider.value);
+    slider.addEventListener('input', () => applyWardrobeCardSize(container, slider.value));
+    slider.addEventListener('change', () => {
+        const settings = getSettings();
+        settings.wardrobeCardSize = Math.min(184, Math.max(88, Number(slider.value) || 112));
+        saveSettings();
+    });
+}
+
 function bindWardrobeToolbar(container) {
+    bindWardrobeCardSizeControl(container);
     const search = container.querySelector('.iig-wardrobe-search');
     search?.addEventListener('input', event => {
         iigWardrobeFilter.search = event.target.value;

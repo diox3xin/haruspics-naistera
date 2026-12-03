@@ -3436,3 +3436,44 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
         font-size: 11px !important;
     }
 }
+
+
+/* Hide outfits by one or more tags. */
+#iig-wardrobe-modal .iig-wardrobe-hide-tags-mode,
+#iig-wardrobe-modal .iig-wardrobe-clear-hidden-tags {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid color-mix(in srgb, var(--iig-wr-accent, #e9b5c8) 55%, transparent);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--iig-wr-text, #eee);
+    font-size: 12px;
+    line-height: 1.2;
+    cursor: pointer;
+}
+#iig-wardrobe-modal .iig-wardrobe-hide-tags-mode.is-on {
+    background: color-mix(in srgb, var(--iig-wr-accent, #e9b5c8) 18%, transparent);
+    border-color: var(--iig-wr-accent, #e9b5c8);
+}
+#iig-wardrobe-modal .iig-wardrobe-tag.is-hidden-tag {
+    border-style: dashed;
+    border-color: var(--iig-wr-accent, #e9b5c8);
+    color: var(--iig-wr-accent, #e9b5c8);
+    text-decoration: line-through;
+}
+#iig-wardrobe-modal .iig-wardrobe-clear-hidden-tags {
+    border-color: color-mix(in srgb, var(--iig-wr-text, #eee) 30%, transparent);
+    opacity: .8;
+}
+@media (max-width: 600px) {
+    #iig-wardrobe-modal .iig-wardrobe-hide-tags-mode,
+    #iig-wardrobe-modal .iig-wardrobe-clear-hidden-tags {
+        min-height: 36px;
+        padding-inline: 9px;
+        font-size: 11px;
+    }
+}

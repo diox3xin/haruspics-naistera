@@ -8312,7 +8312,7 @@ function renderNpcList() {
         section.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
         const header = document.createElement('div');
         header.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
-        const toggle = document.createElement('div'); toggle.className = 'menu_button';
+        const toggle = document.createElement('div'); toggle.className = 'menu_button iig-npc-icon-btn';
         const body = document.createElement('div');
         const collapsed = settings.npcFolderCollapsed[folder.id] === true;
         body.style.display = collapsed ? 'none' : 'block';
@@ -8321,7 +8321,7 @@ function renderNpcList() {
         const title = document.createElement('strong'); title.textContent = folder.name;
         title.style.cssText = 'flex:1;min-width:0;color:#e8e0e0;font-size:12px;';
         const folderCount = document.createElement('small'); folderCount.style.cssText = 'color:#888;font-size:10px;';
-        const rename = document.createElement('div'); rename.className = 'menu_button'; rename.title = 'Переименовать папку';
+        const rename = document.createElement('div'); rename.className = 'menu_button iig-npc-icon-btn'; rename.title = 'Переименовать папку';
         rename.innerHTML = '<i class="fa-solid fa-pen"></i>';
         rename.addEventListener('click', () => {
             const name = prompt('Новое название папки:', folder.name)?.trim();
@@ -8329,7 +8329,7 @@ function renderNpcList() {
             if (settings.npcFolders.some(item => item.id !== folder.id && item.name.toLowerCase() === name.toLowerCase())) { toastr.warning('Папка с таким названием уже существует'); return; }
             folder.name = name; saveSettings(); renderNpcList();
         });
-        const remove = document.createElement('div'); remove.className = 'menu_button';
+        const remove = document.createElement('div'); remove.className = 'menu_button iig-npc-icon-btn';
         remove.title = 'Удалить папку (NPC останутся без папки)'; remove.style.color = '#cc7777';
         remove.innerHTML = '<i class="fa-solid fa-trash"></i>';
         remove.addEventListener('click', () => {
@@ -8344,7 +8344,7 @@ function renderNpcList() {
     const unfiledSection = document.createElement('div'); unfiledSection.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
     const unfiledHeader = document.createElement('div');
     unfiledHeader.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
-    const unfiledToggle = document.createElement('div'); unfiledToggle.className = 'menu_button';
+    const unfiledToggle = document.createElement('div'); unfiledToggle.className = 'menu_button iig-npc-icon-btn';
     const unfiledCollapsed = settings.npcUnfiledCollapsed === true;
     const unfiledBody = document.createElement('div'); unfiledBody.style.display = unfiledCollapsed ? 'none' : 'block';
     unfiledToggle.innerHTML = `<i class="fa-solid ${unfiledCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>`;
@@ -8439,13 +8439,13 @@ function renderNpcList() {
         folderSelect.addEventListener('change', () => { npc.folderId = folderSelect.value || ''; saveSettings(); renderNpcList(); });
 
         const expandBtn = document.createElement('div');
-        expandBtn.className = 'menu_button';
+        expandBtn.className = 'menu_button iig-npc-icon-btn';
         expandBtn.title = 'Развернуть/свернуть';
         expandBtn.innerHTML = '<i class="fa-solid fa-chevron-down"></i>';
         expandBtn.dataset.expanded = 'false';
 
         const deleteBtn = document.createElement('div');
-        deleteBtn.className = 'menu_button';
+        deleteBtn.className = 'menu_button iig-npc-icon-btn';
         deleteBtn.title = 'Удалить NPC';
         deleteBtn.innerHTML = '<i class="fa-solid fa-trash"></i>';
         deleteBtn.style.color = '#cc5555';
@@ -8495,7 +8495,7 @@ function renderNpcList() {
             <div style="margin-bottom:8px;">
                 <label style="font-size:13px;color:#9a9292;display:block;margin-bottom:3px;">Описание внешности:</label>
                 <div class="iig-npc-appearance-format" style="display:flex;gap:6px;margin:0 0 5px;">
-                    <button type="button" class="menu_button npc-appearance-format" data-format="banana" style="font-size:11px;opacity:${(npc.appearanceFormat || getNpcDescFormat(settings)) === 'banana' ? '1' : '.55'};">Текст · Banana</button>
+                    <button type="button" class="menu_button iig-npc-text-btn npc-appearance-format" data-format="banana" style="font-size:11px;opacity:${(npc.appearanceFormat || getNpcDescFormat(settings)) === 'banana' ? '1' : '.55'};">Текст · Banana</button>
                     <button type="button" class="menu_button npc-appearance-format" data-format="novelai" style="font-size:11px;opacity:${(npc.appearanceFormat || getNpcDescFormat(settings)) === 'novelai' ? '1' : '.55'};">Теги · NovelAI</button>
                 </div>
                 <textarea class="text_pole npc-appearance-input" rows="3" style="width:100%;font-size:13px;resize:vertical;"

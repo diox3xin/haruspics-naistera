@@ -1436,7 +1436,11 @@ function getFixedAppearances(text = '', settings = getSettings()) {
         for (const rpg of charProfile.rpgCharacters || []) if (namesAppearInPrompt([rpg.name], text)) add(rpg.name, rpg.appearance);
     }
     for (const npc of settings.npcReferences || []) {
-        if (npc?.enabled && npc.name && namesAppearInPrompt([npc.name, ...getNpcAliases(npc)], text)) add(npc.name, npc.appearance);
+        if (npc?.enabled && npc.name && namesAppearInPrompt([npc.name, ...getNpcAliases(npc)], text)) {
+            ensureNpcDefaults(npc);
+            const npcFormat = imageApiDescFormat(settings);
+            add(npc.name, pickDescription(npc.appearances, npcFormat, true) || npc.appearance);
+        }
     }
     return list;
 }
@@ -3703,7 +3707,10 @@ async function generateWardrobeDescription(itemId) {
 
 function ensureNpcDefaults(npc) {
     if (!npc) return;
+    // Keep both text and NovelAI tag descriptions; migrate the legacy single field without losing it.
+    npc.appearances = descriptionPair(npc.appearances, npc.appearance);
     if (!Object.hasOwn(npc, 'appearance')) npc.appearance = '';
+    if (!Object.hasOwn(npc, 'appearanceFormat')) npc.appearanceFormat = '';
     if (!Object.hasOwn(npc, 'outfit')) npc.outfit = '';
     if (!Array.isArray(npc.outfits)) npc.outfits = [];
     if (!Object.hasOwn(npc, 'activeOutfitId')) npc.activeOutfitId = null;
@@ -3753,16 +3760,15 @@ async function generateVisionDescriptionFromImage(imageData, promptText, format 
     return description;
 }
 
-async function generateNpcAppearanceDescription(npcIndex) {
+async function generateNpcAppearanceDescription(npcIndex, format = '') {
     const settings = getSettings();
     const npc = settings.npcReferences?.[npcIndex];
     if (!npc?.imageData) throw new Error('Сначала загрузите картинку NPC');
 
-    const format = getNpcDescFormat(settings);
-    const promptText = getVisionPrompt('appearance', settings, format);
-
-    const description = await generateVisionDescriptionFromImage(npc.imageData, promptText, format, 'appearance');
-    iigLog('INFO', `Generated NPC appearance for "${npc.name}": ${description.substring(0, 100)}...`);
+    const targetFormat = format === 'novelai' || format === 'banana' ? format : getNpcDescFormat(settings);
+    const promptText = getVisionPrompt('appearance', settings, targetFormat);
+    const description = await generateVisionDescriptionFromImage(npc.imageData, promptText, targetFormat, 'appearance');
+    iigLog('INFO', `Generated NPC appearance (${targetFormat}) for "${npc.name}": ${description.substring(0, 100)}...`);
     return description;
 }
 
@@ -8488,12 +8494,16 @@ function renderNpcList() {
             </div>
             <div style="margin-bottom:8px;">
                 <label style="font-size:13px;color:#9a9292;display:block;margin-bottom:3px;">Описание внешности:</label>
+                <div class="iig-npc-appearance-format" style="display:flex;gap:6px;margin:0 0 5px;">
+                    <button type="button" class="menu_button npc-appearance-format" data-format="banana" style="font-size:11px;opacity:${(npc.appearanceFormat || getNpcDescFormat(settings)) === 'banana' ? '1' : '.55'};">Текст · Banana</button>
+                    <button type="button" class="menu_button npc-appearance-format" data-format="novelai" style="font-size:11px;opacity:${(npc.appearanceFormat || getNpcDescFormat(settings)) === 'novelai' ? '1' : '.55'};">Теги · NovelAI</button>
+                </div>
                 <textarea class="text_pole npc-appearance-input" rows="3" style="width:100%;font-size:13px;resize:vertical;"
                     placeholder="Опишите внешность NPC..."
-                    data-npc-index="${i}">${npc.appearance || ''}</textarea>
-                <div style="display:flex;gap:6px;margin-top:4px;">
+                    data-npc-index="${i}">${escapeHtml(pickDescription(npc.appearances, npc.appearanceFormat || getNpcDescFormat(settings), true) || npc.appearance || '')}</textarea>
+                <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap;">
                     <div class="menu_button iig-npc-text-btn npc-appearance-generate" data-npc-index="${i}" style="font-size:13px;">
-                        <i class="fa-solid fa-robot"></i> Сгенерировать
+                        <i class="fa-solid fa-eye"></i> Описать по фото
                     </div>
                     <div class="menu_button iig-npc-text-btn npc-appearance-save" data-npc-index="${i}" style="font-size:13px;">
                         <i class="fa-solid fa-floppy-disk"></i> Сохранить
@@ -8567,15 +8577,37 @@ function renderNpcList() {
             });
         });
 
-        detailsPanel.querySelector('.npc-appearance-input')?.addEventListener('blur', (e) => {
-            const idx = parseInt(e.target.dataset.npcIndex);
-            settings.npcReferences[idx].appearance = e.target.value;
+        const npcAppearanceFormat = () => {
+            ensureNpcDefaults(npc);
+            return npc.appearanceFormat || getNpcDescFormat(settings);
+        };
+        const npcAppearanceInput = detailsPanel.querySelector('.npc-appearance-input');
+        detailsPanel.querySelectorAll('.npc-appearance-format').forEach(button => button.addEventListener('click', () => {
+            const nextFormat = button.dataset.format === 'novelai' ? 'novelai' : 'banana';
+            const currentFormat = npcAppearanceFormat();
+            if (npcAppearanceInput) {
+                npc.appearances[currentFormat] = npcAppearanceInput.value;
+                npc.appearance = pickDescription(npc.appearances, imageApiDescFormat(settings), true);
+            }
+            npc.appearanceFormat = nextFormat;
+            if (npcAppearanceInput) npcAppearanceInput.value = pickDescription(npc.appearances, nextFormat, true);
+            detailsPanel.querySelectorAll('.npc-appearance-format').forEach(item => {
+                item.style.opacity = item.dataset.format === nextFormat ? '1' : '.55';
+            });
+            saveSettings();
+        }));
+        npcAppearanceInput?.addEventListener('blur', (e) => {
+            const format = npcAppearanceFormat();
+            npc.appearances[format] = e.target.value;
+            npc.appearance = pickDescription(npc.appearances, imageApiDescFormat(settings), true);
             saveSettings();
         });
 
         detailsPanel.querySelector('.npc-appearance-save')?.addEventListener('click', () => {
             const textarea = detailsPanel.querySelector('.npc-appearance-input');
-            settings.npcReferences[i].appearance = textarea.value;
+            const format = npcAppearanceFormat();
+            npc.appearances[format] = textarea?.value || '';
+            npc.appearance = pickDescription(npc.appearances, imageApiDescFormat(settings), true);
             saveSettings();
             toastr.success('Описание внешности сохранено');
         });
@@ -8594,9 +8626,11 @@ function renderNpcList() {
             }
 
             try {
-                const desc = await generateNpcAppearanceDescription(i);
+                const format = npcAppearanceFormat();
+                const desc = await generateNpcAppearanceDescription(i, format);
                 textarea.value = desc;
-                settings.npcReferences[i].appearance = desc;
+                npc.appearances[format] = desc;
+                npc.appearance = pickDescription(npc.appearances, imageApiDescFormat(settings), true);
                 saveSettings();
                 if (statusEl) {
                     statusEl.textContent = 'Описание внешности сгенерировано!';

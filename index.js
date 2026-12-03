@@ -12452,6 +12452,7 @@ function renderQuickWardrobeList() {
     const selecting = selection.active;
 
     const toolbar = `
+        <div class="iig-wardrobe-sticky-tools">
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="Поиск по названию и описанию" aria-label="Поиск одежды" value="${escapeHtml(iigWardrobeFilter.search)}">
             <details class="iig-wardrobe-filter">
@@ -12489,7 +12490,8 @@ function renderQuickWardrobeList() {
         <div class="iig-wardrobe-tagbar" role="group" aria-label="Фильтр по тегу">
             <button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag ? '' : ' is-active'}" data-tag="" aria-pressed="${!iigWardrobeFilter.tag}">все</button>
             ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase()}">#${escapeHtml(tag)}</button>`).join('')}
-        </div>` : ''}`;
+        </div>` : ''}
+        </div>`;
 
     const body = items.length === 0
         ? `<div class="iig-no-outfits">

@@ -3088,3 +3088,61 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
         gap: 5px;
     }
 }
+
+
+/* Wardrobe card density control — one setting shared by outfits, hair, makeup and accessories. */
+#iig-wardrobe-modal .iig-wardrobe-grid {
+    grid-template-columns: repeat(auto-fill, minmax(var(--iig-wardrobe-card-min, 112px), 1fr));
+}
+#iig-wardrobe-modal .iig-wardrobe-size-control {
+    display: grid;
+    grid-template-columns: auto minmax(90px, 1fr) 48px;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0 0 10px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--iig-wr-border, #66545f) 42%, transparent);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--iig-wr-text, #eee) 3%, transparent);
+}
+#iig-wardrobe-modal .iig-wardrobe-size-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    color: var(--iig-wr-text, #eee);
+    font-size: 12px;
+    white-space: nowrap;
+}
+#iig-wardrobe-modal .iig-wardrobe-size-label i { opacity: .7; }
+#iig-wardrobe-modal .iig-wardrobe-card-size {
+    width: 100%;
+    min-width: 0;
+    height: 28px;
+    margin: 0;
+    accent-color: var(--iig-wr-accent, #e9b5c8);
+    cursor: pointer;
+    touch-action: pan-y;
+}
+#iig-wardrobe-modal .iig-wardrobe-size-value {
+    min-width: 42px;
+    color: var(--iig-wr-accent, #e9b5c8);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+#iig-wardrobe-modal .iig-wardrobe-size-control:focus-within {
+    border-color: var(--iig-wr-accent, #e9b5c8);
+}
+@media (max-width: 600px) {
+    #iig-wardrobe-modal .iig-wardrobe-size-control {
+        grid-template-columns: minmax(0, auto) minmax(80px, 1fr) 44px;
+        gap: 8px;
+        padding: 7px 9px;
+    }
+    #iig-wardrobe-modal .iig-wardrobe-size-label { font-size: 11px; }
+    #iig-wardrobe-modal .iig-wardrobe-card-size { min-height: 34px; }
+}

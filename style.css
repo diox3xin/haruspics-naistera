@@ -3040,3 +3040,13 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
 @media (prefers-reduced-motion: reduce) {
     #iig_npc_list .iig-npc-card { transition: none; }
 }
+
+
+/* Let the NPC toolbar stick to the settings panel while this section scrolls. */
+.iig-collapsible[data-section-id="npc"] { overflow: visible; }
+.iig-collapsible[data-section-id="npc"] > .iig-collapsible-header {
+    border-radius: 10px 10px 0 0;
+}
+.iig-collapsible[data-section-id="npc"] > .iig-collapsible-content {
+    border-radius: 0 0 10px 10px;
+}

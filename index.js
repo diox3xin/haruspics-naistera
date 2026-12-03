@@ -8439,13 +8439,13 @@ function renderNpcList() {
         folderSelect.addEventListener('change', () => { npc.folderId = folderSelect.value || ''; saveSettings(); renderNpcList(); });
 
         const expandBtn = document.createElement('div');
-        expandBtn.className = 'menu_button iig-npc-icon-btn';
+        expandBtn.className = 'menu_button iig-npc-icon-btn iig-npc-expand-btn';
         expandBtn.title = 'Развернуть/свернуть';
         expandBtn.innerHTML = '<i class="fa-solid fa-chevron-down"></i>';
         expandBtn.dataset.expanded = 'false';
 
         const deleteBtn = document.createElement('div');
-        deleteBtn.className = 'menu_button iig-npc-icon-btn';
+        deleteBtn.className = 'menu_button iig-npc-icon-btn iig-npc-delete-btn';
         deleteBtn.title = 'Удалить NPC';
         deleteBtn.innerHTML = '<i class="fa-solid fa-trash"></i>';
         deleteBtn.style.color = '#cc5555';

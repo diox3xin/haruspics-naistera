@@ -13128,7 +13128,7 @@ function wardrobeCardSizeControlHtml(settings = getSettings()) {
     return `<label class="iig-wardrobe-size-control">
         <span class="iig-wardrobe-size-label"><i class="fa-solid fa-grip" aria-hidden="true"></i> Размер карточек</span>
         <input class="iig-wardrobe-card-size" type="range" min="88" max="184" step="8" value="${size}" aria-label="Размер карточек гардероба">
-        <output class="iig-wardrobe-size-value">${size}</output>
+        <output class="iig-wardrobe-size-value">${size}px</output>
     </label>`;
 }
 
@@ -13138,7 +13138,7 @@ function applyWardrobeCardSize(container, size = getWardrobeCardSize()) {
         grid.style.setProperty('--iig-wardrobe-card-min', `${safeSize}px`);
     });
     const output = container.querySelector('.iig-wardrobe-size-value');
-    if (output) output.value = `${safeSize}`;
+    if (output) output.textContent = `${safeSize}px`;
 }
 
 function bindWardrobeCardSizeControl(container) {
@@ -13154,7 +13154,6 @@ function bindWardrobeCardSizeControl(container) {
 }
 
 function bindWardrobeToolbar(container) {
-    bindWardrobeCardSizeControl(container);
     const search = container.querySelector('.iig-wardrobe-search');
     search?.addEventListener('input', event => {
         iigWardrobeFilter.search = event.target.value;

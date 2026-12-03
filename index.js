@@ -8148,6 +8148,39 @@ async function onMessageReceived(messageId) {
 // UI: NPC LIST
 // ============================================================
 
+function openNpcFolderDialog() {
+    return openStyleDialog((dialog, finish) => {
+        dialog.innerHTML = `
+            <div class="iig-style-dialog-box">
+                <h4><i class="fa-solid fa-folder-plus"></i> Новая папка NPC</h4>
+                <label class="iig-style-dialog-field">
+                    <span>Название папки</span>
+                    <input type="text" class="text_pole" data-folder-name placeholder="Например: Ученики" maxlength="80">
+                </label>
+                <div class="iig-style-dialog-actions">
+                    <button type="button" class="menu_button" data-action="cancel">Отмена</button>
+                    <button type="button" class="menu_button iig-style-dialog-primary" data-action="create">Создать папку</button>
+                </div>
+            </div>`;
+        const input = dialog.querySelector('[data-folder-name]');
+        dialog.querySelector('[data-action="cancel"]').addEventListener('click', () => finish(null));
+        dialog.querySelector('[data-action="create"]').addEventListener('click', () => {
+            const name = input.value.trim();
+            if (!name) { toastr.warning('Введите название папки'); input.focus(); return; }
+            const settings = getSettings();
+            if (!Array.isArray(settings.npcFolders)) settings.npcFolders = [];
+            if (settings.npcFolders.some(folder => folder.name.toLowerCase() === name.toLowerCase())) {
+                toastr.warning('Папка с таким названием уже существует'); return;
+            }
+            settings.npcFolders.push({ id: 'npc_folder_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), name });
+            saveSettings();
+            finish(true);
+            renderNpcList();
+        });
+        input.focus();
+    });
+}
+
 function openNpcCreateDialog() {
     return openStyleDialog((dialog, finish) => {
         const settings = getSettings();
@@ -8262,16 +8295,7 @@ function renderNpcList() {
     const createFolderBtn = document.createElement('div');
     createFolderBtn.className = 'menu_button iig-npc-folder-create';
     createFolderBtn.innerHTML = '<i class="fa-solid fa-folder-plus"></i> Новая папка';
-    createFolderBtn.addEventListener('click', () => {
-        const name = prompt('Название папки:')?.trim();
-        if (!name) return;
-        if (settings.npcFolders.some(folder => folder.name.toLowerCase() === name.toLowerCase())) {
-            toastr.warning('Папка с таким названием уже существует');
-            return;
-        }
-        settings.npcFolders.push({ id: 'npc_folder_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), name });
-        saveSettings(); renderNpcList();
-    });
+    createFolderBtn.addEventListener('click', () => openNpcFolderDialog());
     const count = document.createElement('small');
     count.style.cssText = 'margin-left:auto;color:#888;font-size:10px;';
     count.textContent = `${settings.npcReferences?.length || 0} NPC`;

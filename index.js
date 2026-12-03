@@ -12510,6 +12510,7 @@ function renderQuickWardrobeList() {
                 <div class="iig-wardrobe-card-body">
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${wardrobeDescribing.has(item.id) ? '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> описываю…' : escapeHtml(WARDROBE_CATEGORIES[item.category] || WARDROBE_CATEGORIES.full)}</div>
+                    <div class="iig-wardrobe-card-description">${escapeHtml(getItemDescription(item, getVisionDescFormat(), false) || '')}</div>
                     ${tagsVisible && getWardrobeTags(item).length ? `<div class="iig-wardrobe-card-tags">${getWardrobeTags(item).map(tag => `<span class="iig-wardrobe-tag">#${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
                 </div>
                 ${item.id === activeId ? '<div class="iig-card-check" aria-hidden="true"><i class="fa-solid fa-check"></i></div>' : ''}
@@ -12680,6 +12681,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
                 <div class="iig-wardrobe-card-body">
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${item.description ? 'с описанием' : 'без описания'}</div>
+                    <div class="iig-wardrobe-card-description">${escapeHtml(item.description || '')}</div>
                 </div>
                 ${item.id === activeId ? '<div class="iig-card-check" aria-hidden="true"><i class="fa-solid fa-check"></i></div>' : ''}
                 <div class="iig-card-tools">
@@ -12852,6 +12854,7 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
                 <div class="iig-wardrobe-card-body">
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${item.description ? 'с описанием' : 'без описания'}</div>
+                    <div class="iig-wardrobe-card-description">${escapeHtml(item.description || '')}</div>
                 </div>
                 ${active ? '<div class="iig-card-check" aria-hidden="true"><i class="fa-solid fa-check"></i></div>' : ''}
                 <div class="iig-card-tools">

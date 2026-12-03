@@ -12579,6 +12579,7 @@ function renderQuickWardrobeList() {
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
     bindWardrobeCardSizeControl(content);
+    bindWardrobeViewControl(content);
     bindWardrobeKindSwitch(content);
     bindWardrobeToolbar(content);
     bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
@@ -12711,6 +12712,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
     bindWardrobeCardSizeControl(content);
+    bindWardrobeViewControl(content);
     bindWardrobeKindSwitch(content);
     bindWardrobeToolbar(content);
     bindWardrobeDockToggle(content);
@@ -12891,6 +12893,7 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
     bindWardrobeCardSizeControl(content);
+    bindWardrobeViewControl(content);
     bindWardrobeKindSwitch(content);
     bindWardrobeToolbar(content);
     bindWardrobeDockToggle(content);
@@ -13125,11 +13128,34 @@ function getWardrobeCardSize(settings = getSettings()) {
 
 function wardrobeCardSizeControlHtml(settings = getSettings()) {
     const size = getWardrobeCardSize(settings);
-    return `<label class="iig-wardrobe-size-control">
-        <span class="iig-wardrobe-size-label"><i class="fa-solid fa-grip" aria-hidden="true"></i> Размер карточек</span>
-        <input class="iig-wardrobe-card-size" type="range" min="88" max="184" step="8" value="${size}" aria-label="Размер карточек гардероба">
-        <output class="iig-wardrobe-size-value">${size}px</output>
-    </label>`;
+    const view = settings.wardrobeViewMode === 'list' ? 'list' : 'grid';
+    return `<div class="iig-wardrobe-display-tools">
+        <label class="iig-wardrobe-size-control">
+            <span class="iig-wardrobe-size-label"><i class="fa-solid fa-grip" aria-hidden="true"></i> Размер карточек</span>
+            <input class="iig-wardrobe-card-size" type="range" min="88" max="184" step="8" value="${size}" aria-label="Размер карточек гардероба">
+            <output class="iig-wardrobe-size-value">${size}px</output>
+        </label>
+        <div class="iig-wardrobe-view-switch" role="group" aria-label="Вид гардероба">
+            <button type="button" class="${view === 'grid' ? 'is-active' : ''}" data-wardrobe-view="grid" aria-pressed="${view === 'grid'}" title="Сетка"><i class="fa-solid fa-grip" aria-hidden="true"></i><span>Сетка</span></button>
+            <button type="button" class="${view === 'list' ? 'is-active' : ''}" data-wardrobe-view="list" aria-pressed="${view === 'list'}" title="Список"><i class="fa-solid fa-list" aria-hidden="true"></i><span>Список</span></button>
+        </div>
+    </div>`;
+}
+
+function applyWardrobeViewMode(container) {
+    container.classList.toggle('iig-wardrobe-list-view', getSettings().wardrobeViewMode === 'list');
+}
+
+function bindWardrobeViewControl(container) {
+    container.querySelectorAll('[data-wardrobe-view]').forEach(button => {
+        button.addEventListener('click', () => {
+            const settings = getSettings();
+            settings.wardrobeViewMode = button.dataset.wardrobeView === 'list' ? 'list' : 'grid';
+            saveSettings();
+            renderQuickWardrobeList();
+        });
+    });
+    applyWardrobeViewMode(container);
 }
 
 function applyWardrobeCardSize(container, size = getWardrobeCardSize()) {

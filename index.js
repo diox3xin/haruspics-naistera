@@ -11,6 +11,9 @@
 
 const MODULE_NAME = 'inline_image_gen';
 
+// Keeps the NPC search field stable while cards are re-rendered after edits.
+let npcSearchQuery = '';
+
 const processingMessages = new Set();
 const activeAbortControllers = new Map();
 const activePromptAbortControllers = new Map();
@@ -8289,6 +8292,25 @@ function openNpcCreateDialog() {
     });
 }
 
+function applyNpcListSearch(container, query) {
+    const normalized = String(query || '').trim().toLocaleLowerCase();
+    const cards = [...container.querySelectorAll('.iig-npc-card')];
+    let visibleCount = 0;
+    for (const card of cards) {
+        const matches = !normalized || (card.dataset.npcSearchText || '').includes(normalized);
+        card.hidden = !matches;
+        if (matches) visibleCount++;
+    }
+    for (const section of container.querySelectorAll('.iig-npc-folder-section')) {
+        const hasVisibleNpc = section.querySelector('.iig-npc-card:not([hidden])') !== null;
+        section.hidden = Boolean(normalized) && !hasVisibleNpc;
+    }
+    const count = container.querySelector('.iig-npc-count');
+    if (count) count.textContent = normalized ? `${visibleCount} из ${cards.length} NPC` : `${cards.length} NPC`;
+    const empty = container.querySelector('.iig-npc-no-results');
+    if (empty) empty.hidden = !normalized || visibleCount > 0;
+}
+
 function renderNpcList() {
     const settings = getSettings();
     const container = document.getElementById('iig_npc_list');
@@ -8297,18 +8319,37 @@ function renderNpcList() {
     if (!Array.isArray(settings.npcFolders)) settings.npcFolders = [];
     if (!settings.npcFolderCollapsed || typeof settings.npcFolderCollapsed !== 'object') settings.npcFolderCollapsed = {};
     const toolbar = document.createElement('div');
-    toolbar.style.cssText = 'display:flex;gap:6px;align-items:center;margin:0 0 10px;';
+    toolbar.className = 'iig-npc-toolbar';
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'text_pole iig-npc-search';
+    search.placeholder = 'Найти NPC по имени…';
+    search.setAttribute('aria-label', 'Поиск NPC по имени');
+    search.autocomplete = 'off';
+    search.value = npcSearchQuery;
+    search.addEventListener('input', () => {
+        npcSearchQuery = search.value;
+        applyNpcListSearch(container, npcSearchQuery);
+    });
     const createFolderBtn = document.createElement('div');
     createFolderBtn.className = 'menu_button iig-npc-folder-create';
     createFolderBtn.innerHTML = '<i class="fa-solid fa-folder-plus"></i> Новая папка';
     createFolderBtn.addEventListener('click', () => openNpcFolderDialog());
     const count = document.createElement('small');
-    count.style.cssText = 'margin-left:auto;color:#888;font-size:10px;';
+    count.className = 'iig-npc-count';
     count.textContent = `${settings.npcReferences?.length || 0} NPC`;
-    toolbar.append(createFolderBtn, count); container.appendChild(toolbar);
+    toolbar.append(search, createFolderBtn, count);
+    container.appendChild(toolbar);
+    const noResults = document.createElement('p');
+    noResults.className = 'iig-npc-no-results';
+    noResults.hidden = true;
+    noResults.textContent = 'По этому запросу NPC не найдены.';
+    container.appendChild(noResults);
     const groups = new Map();
     for (const folder of settings.npcFolders) {
         const section = document.createElement('div');
+        section.className = 'iig-npc-folder-section';
+        section.dataset.npcFolderId = folder.id;
         section.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
         const header = document.createElement('div');
         header.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
@@ -8341,7 +8382,7 @@ function renderNpcList() {
         header.append(toggle,title,folderCount,rename,remove); section.append(header,body); container.appendChild(section);
         groups.set(folder.id,{body,folderCount});
     }
-    const unfiledSection = document.createElement('div'); unfiledSection.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
+    const unfiledSection = document.createElement('div'); unfiledSection.className = 'iig-npc-folder-section'; unfiledSection.dataset.npcFolderId = ''; unfiledSection.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
     const unfiledHeader = document.createElement('div');
     unfiledHeader.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
     const unfiledToggle = document.createElement('div'); unfiledToggle.className = 'menu_button iig-npc-icon-btn';
@@ -8370,9 +8411,12 @@ function renderNpcList() {
         ensureNpcDefaults(npc);
 
         const card = document.createElement('div');
+        card.className = 'iig-npc-card';
         card.style.cssText = 'border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:8px;margin-bottom:8px;background:rgba(0,0,0,0.1);';
+        card.dataset.npcSearchText = [npc.name, ...getNpcAliases(npc)].filter(Boolean).join(' ').toLocaleLowerCase();
 
         const headerRow = document.createElement('div');
+        headerRow.className = 'iig-npc-card-head';
         headerRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px;';
 
         const checkbox = document.createElement('input');
@@ -8384,6 +8428,7 @@ function renderNpcList() {
         });
 
         const preview = document.createElement('div');
+        preview.className = 'iig-npc-preview';
         preview.style.cssText = 'width:40px;height:40px;border-radius:6px;overflow:hidden;flex-shrink:0;cursor:pointer;';
         if (npc.imageData) {
             const img = document.createElement('img');
@@ -8421,6 +8466,7 @@ function renderNpcList() {
         });
 
         const nameSpan = document.createElement('span');
+        nameSpan.className = 'iig-npc-name';
         nameSpan.textContent = npc.name;
         nameSpan.style.cssText = 'flex:1;min-width:0;color:#e8e0e0;font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;';
         const aliasList = getNpcAliases(npc);
@@ -8431,7 +8477,7 @@ function renderNpcList() {
             nameSpan.appendChild(aliasHint);
         }
         const folderSelect = document.createElement('select');
-        folderSelect.className = 'text_pole'; folderSelect.title = 'Переместить NPC в папку';
+        folderSelect.className = 'text_pole iig-npc-folder-select'; folderSelect.title = 'Переместить NPC в папку';
         folderSelect.style.cssText = 'max-width:112px;min-width:75px;font-size:10px;padding:3px;';
         folderSelect.add(new Option('Без папки', ''));
         for (const folder of settings.npcFolders) folderSelect.add(new Option(folder.name, folder.id));
@@ -8757,6 +8803,7 @@ function renderNpcList() {
     const unfiledCount = settings.npcReferences.filter(npc => !settings.npcFolders.some(folder => folder.id === npc.folderId)).length;
     unfiledCountLabel.textContent = `${unfiledCount}`;
     unfiledSection.style.display = unfiledCount ? 'block' : 'none';
+    applyNpcListSearch(container, npcSearchQuery);
 }
 
 // ============================================================

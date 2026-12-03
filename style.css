@@ -2742,3 +2742,33 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--iig-accent) 45%, transparent);
     background: rgba(255, 182, 193, 0.14);
 }
+
+/* NPC creation dialog */
+.iig-npc-create-image {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px;
+    border: 1px dashed rgba(255,255,255,.2);
+    border-radius: 8px;
+    background: rgba(255,255,255,.025);
+}
+
+.iig-npc-create-image img {
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 7px;
+}
+
+.iig-npc-create-image small {
+    color: #999;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+.iig-style-dialog-field [data-field="folder"] {
+    width: 100%;
+    box-sizing: border-box;
+}

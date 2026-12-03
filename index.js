@@ -8148,6 +8148,108 @@ async function onMessageReceived(messageId) {
 // UI: NPC LIST
 // ============================================================
 
+function openNpcCreateDialog() {
+    return openStyleDialog((dialog, finish) => {
+        const settings = getSettings();
+        if (!Array.isArray(settings.npcFolders)) settings.npcFolders = [];
+        let imageData = null;
+        dialog.innerHTML = `
+            <div class="iig-style-dialog-box">
+                <h4><i class="fa-solid fa-user-plus"></i> Новый NPC</h4>
+                <label class="iig-style-dialog-field">
+                    <span>Имя персонажа</span>
+                    <input type="text" class="text_pole" data-field="name" placeholder="Имя NPC" maxlength="100">
+                </label>
+                <div class="iig-style-dialog-field">
+                    <span>Изображение</span>
+                    <div class="iig-npc-create-image">
+                        <img data-preview alt="Предпросмотр" hidden>
+                        <button type="button" class="menu_button" data-action="image"><i class="fa-solid fa-image"></i> Выбрать изображение</button>
+                        <small data-image-name>Изображение не выбрано</small>
+                    </div>
+                    <input type="file" accept="image/*" data-file hidden>
+                </div>
+                <label class="iig-style-dialog-field">
+                    <span>Папка</span>
+                    <select class="text_pole" data-field="folder">
+                        <option value="">Без папки</option>
+                        ${settings.npcFolders.map(folder => `<option value="${escapeHtml(folder.id)}">${escapeHtml(folder.name)}</option>`).join('')}
+                        <option value="__create__">＋ Создать новую папку…</option>
+                    </select>
+                </label>
+                <label class="iig-style-dialog-field" data-new-folder-wrap hidden>
+                    <span>Название новой папки</span>
+                    <input type="text" class="text_pole" data-field="new-folder" placeholder="Название папки" maxlength="80">
+                </label>
+                <div class="iig-style-dialog-actions">
+                    <button type="button" class="menu_button" data-action="cancel">Отмена</button>
+                    <button type="button" class="menu_button iig-style-dialog-primary" data-action="create"><i class="fa-solid fa-plus"></i> Создать NPC</button>
+                </div>
+            </div>`;
+        const nameInput = dialog.querySelector('[data-field="name"]');
+        const folderSelect = dialog.querySelector('[data-field="folder"]');
+        const newFolderWrap = dialog.querySelector('[data-new-folder-wrap]');
+        const newFolderInput = dialog.querySelector('[data-field="new-folder"]');
+        const fileInput = dialog.querySelector('[data-file]');
+        const preview = dialog.querySelector('[data-preview]');
+        const imageName = dialog.querySelector('[data-image-name]');
+        dialog.querySelector('[data-action="cancel"]').addEventListener('click', () => finish(null));
+        dialog.querySelector('[data-action="image"]').addEventListener('click', () => fileInput.click());
+        folderSelect.addEventListener('change', () => {
+            newFolderWrap.hidden = folderSelect.value !== '__create__';
+            if (folderSelect.value === '__create__') newFolderInput.focus();
+        });
+        fileInput.addEventListener('change', async () => {
+            const file = fileInput.files?.[0];
+            if (!file) return;
+            if (!file.type.startsWith('image/')) { toastr.warning('Выберите файл изображения'); return; }
+            try {
+                const raw = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+                    reader.onerror = () => reject(new Error('Не удалось прочитать изображение'));
+                    reader.readAsDataURL(file);
+                });
+                imageData = await resizeImageBase64(raw, 768);
+                preview.src = `data:image/jpeg;base64,${imageData}`;
+                preview.hidden = false;
+                imageName.textContent = file.name;
+            } catch (error) {
+                imageData = null;
+                toastr.error(error.message || 'Не удалось обработать изображение');
+            }
+        });
+        dialog.querySelector('[data-action="create"]').addEventListener('click', () => {
+            const name = nameInput.value.trim();
+            if (!name) { toastr.warning('Введите имя NPC'); nameInput.focus(); return; }
+            if (!Array.isArray(settings.npcReferences)) settings.npcReferences = [];
+            if (settings.npcReferences.some(npc => npc.name?.toLowerCase() === name.toLowerCase())) {
+                toastr.warning(`NPC "${name}" уже существует`); return;
+            }
+            let folderId = folderSelect.value;
+            if (folderId === '__create__') {
+                const folderName = newFolderInput.value.trim();
+                if (!folderName) { toastr.warning('Введите название новой папки'); newFolderInput.focus(); return; }
+                const duplicate = settings.npcFolders.find(folder => folder.name.toLowerCase() === folderName.toLowerCase());
+                if (duplicate) folderId = duplicate.id;
+                else {
+                    folderId = 'npc_folder_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+                    settings.npcFolders.push({ id: folderId, name: folderName });
+                }
+            }
+            settings.npcReferences.push({
+                name, imageData, enabled: true, appearance: '', outfit: '',
+                outfits: [], activeOutfitId: null, folderId: folderId || ''
+            });
+            saveSettings();
+            finish(true);
+            renderNpcList();
+            toastr.success(`NPC "${name}" добавлен`);
+        });
+        nameInput.focus();
+    });
+}
+
 function renderNpcList() {
     const settings = getSettings();
     const container = document.getElementById('iig_npc_list');
@@ -11081,8 +11183,7 @@ function createSettingsUI(replaceTarget = null) {
                                 <div class="iig-profiles-describe-controls">${describeFormatSelectHtml('iig_npc_desc_format', 'iig-npc-desc-format', getNpcDescFormat(settings))}</div>
                             </div>
                             <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
-                                <input type="text" id="iig_npc_new_name" class="text_pole flex1" placeholder="Имя NPC...">
-                                <div class="menu_button" id="iig_npc_add"><i class="fa-solid fa-plus"></i> Добавить</div>
+                                <button type="button" class="menu_button" id="iig_npc_add"><i class="fa-solid fa-plus"></i> Добавить NPC</button>
                             </div>
                             <div id="iig_npc_list"></div>
                         </div>
@@ -11821,30 +11922,7 @@ function bindSettingsEvents() {
     });
 
     // NPC
-    document.getElementById('iig_npc_add')?.addEventListener('click', () => {
-        const nameInput = document.getElementById('iig_npc_new_name');
-        const name = nameInput?.value?.trim();
-        if (!name) { toastr.warning('Введите имя NPC'); return; }
-        if (!settings.npcReferences) settings.npcReferences = [];
-        if (settings.npcReferences.some(n => n.name.toLowerCase() === name.toLowerCase())) {
-            toastr.warning(`NPC "${name}" уже существует`); return;
-        }
-        settings.npcReferences.push({
-            name,
-            imageData: null,
-            enabled: true,
-            appearance: '',
-            outfit: '',
-            outfits: [],
-            activeOutfitId: null,
-            folderId: ''
-        });
-
-        saveSettings();
-        nameInput.value = '';
-        renderNpcList();
-        toastr.success(`NPC "${name}" добавлен. Загрузите картинку!`);
-    });
+    document.getElementById('iig_npc_add')?.addEventListener('click', () => openNpcCreateDialog());
 
         // ===== PRESETS =====
     const syncApiPresetUI = () => {

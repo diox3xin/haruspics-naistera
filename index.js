@@ -12219,7 +12219,7 @@ let iigCurrentWardrobeTab = 'char';
 // «Одежда» / «Причёски» / «Макияж» / «Аксессуары» inside the bot / user tab of the wardrobe window.
 let iigWardrobeKind = 'outfit';
 const iigSelectedAccessoryId = { char: null, user: null };
-let iigWardrobeFilter = { category: 'all', search: '', tag: '', favOnly: false };
+let iigWardrobeFilter = { category: 'all', search: '', tag: '', favOnly: false, hideTagMode: false };
 /** «Выбрать несколько» in the outfit list: ticked outfit ids of one tab. */
 const iigWardrobeSelection = { active: false, target: '', ids: new Set() };
 let iigRefGenState = {
@@ -12440,11 +12440,12 @@ function renderQuickWardrobeList() {
     const activeId = getActiveWardrobeId(target, settings);
     const activeItem = allItems.find(i => i.id === activeId) || null;
     const tagsVisible = settings.wardrobeTagsVisible !== false;
+    const hiddenTags = Array.isArray(settings.wardrobeHiddenTags) ? settings.wardrobeHiddenTags : [];
     const allTags = collectWardrobeTags(allItems);
     // A tag that no outfit of this tab has any more (deleted / renamed) stops filtering.
     if (iigWardrobeFilter.tag && !allTags.some(tag => tag.toLowerCase() === iigWardrobeFilter.tag.toLowerCase())) iigWardrobeFilter.tag = '';
     const sort = Object.hasOwn(WARDROBE_SORTS, settings.wardrobeSort) ? settings.wardrobeSort : 'added';
-    const items = sortWardrobeItems(filterWardrobeItems(allItems, tagsVisible ? iigWardrobeFilter : { ...iigWardrobeFilter, tag: '' }), sort);
+    const items = sortWardrobeItems(filterWardrobeItems(allItems, { ...(tagsVisible ? iigWardrobeFilter : { ...iigWardrobeFilter, tag: '' }), hiddenTags }), sort);
     const imgSrc = itemImageSrc;
     const selection = iigWardrobeSelection;
     if (selection.active && selection.target !== target) { selection.active = false; selection.ids.clear(); }
@@ -12489,8 +12490,14 @@ function renderQuickWardrobeList() {
         </div>
         ${tagsVisible && allTags.length ? `
         <div class="iig-wardrobe-tagbar" role="group" aria-label="Фильтр по тегу">
-            <button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag ? '' : ' is-active'}" data-tag="" aria-pressed="${!iigWardrobeFilter.tag}">все</button>
-            ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase()}">#${escapeHtml(tag)}</button>`).join('')}
+            <button type="button" class="menu_button iig-wardrobe-hide-tags-mode${iigWardrobeFilter.hideTagMode ? ' is-on' : ''}" aria-pressed="${iigWardrobeFilter.hideTagMode}" title="Выбрать теги одежды, которую нужно скрыть"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i><span>${iigWardrobeFilter.hideTagMode ? 'Выберите теги для скрытия' : 'Скрыть по тегам'}</span></button>
+            ${!iigWardrobeFilter.hideTagMode ? `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag ? '' : ' is-active'}" data-tag="" aria-pressed="${!iigWardrobeFilter.tag}">все</button>` : ''}
+            ${allTags.map(tag => {
+                const hidden = hiddenTags.some(value => String(value).toLowerCase() === tag.toLowerCase());
+                const active = iigWardrobeFilter.hideTagMode ? hidden : iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase();
+                return `<button type="button" class="iig-wardrobe-tag ${iigWardrobeFilter.hideTagMode ? 'iig-wardrobe-hidden-tag-toggle' : 'iig-wardrobe-tag-filter'}${active ? ' is-active' : ''}${hidden ? ' is-hidden-tag' : ''}" ${iigWardrobeFilter.hideTagMode ? `data-hide-tag="${escapeHtml(tag)}"` : `data-tag="${escapeHtml(tag)}"`} aria-pressed="${active}" title="${iigWardrobeFilter.hideTagMode ? (hidden ? 'Нажмите, чтобы снова показывать одежду с этим тегом' : 'Нажмите, чтобы скрывать одежду с этим тегом') : `Показать только одежду с тегом ${escapeHtml(tag)}`}">#${escapeHtml(tag)}${hidden ? ' <i class="fa-solid fa-eye-slash" aria-hidden="true"></i>' : ''}</button>`;
+            }).join('')}
+            ${hiddenTags.length ? `<button type="button" class="iig-wardrobe-clear-hidden-tags" title="Снова показывать одежду со всеми скрытыми тегами">Сбросить скрытые (${hiddenTags.length})</button>` : ''}
         </div>` : ''}
         </div>`;
 
@@ -13094,8 +13101,10 @@ function filterWardrobeItems(items, filter) {
     const category = filter?.category || 'all';
     const needle = String(filter?.search || '').trim().toLowerCase().replace(/^#/, '');
     const tag = String(filter?.tag || '').trim().toLowerCase();
+    const hiddenTags = (Array.isArray(filter?.hiddenTags) ? filter.hiddenTags : []).map(value => String(value).trim().toLowerCase()).filter(Boolean);
     return items.filter(item => {
         if (filter?.favOnly && !item.favorite) return false;
+        if (hiddenTags.length && getWardrobeTags(item).some(value => hiddenTags.includes(String(value).trim().toLowerCase()))) return false;
         if (category !== 'all' && (item.category || 'full') !== category) return false;
         if (tag && !getWardrobeTags(item).some(known => known.toLowerCase() === tag)) return false;
         if (!needle) return true;
@@ -13225,6 +13234,30 @@ function bindWardrobeToolbar(container) {
     container.querySelector('.iig-wardrobe-tags-toggle')?.addEventListener('click', () => {
         const settings = getSettings();
         settings.wardrobeTagsVisible = settings.wardrobeTagsVisible === false;
+        saveSettings();
+        renderQuickWardrobeList();
+    });
+    container.querySelector('.iig-wardrobe-hide-tags-mode')?.addEventListener('click', () => {
+        iigWardrobeFilter.hideTagMode = !iigWardrobeFilter.hideTagMode;
+        iigWardrobeFilter.tag = '';
+        renderQuickWardrobeList();
+    });
+    container.querySelectorAll('.iig-wardrobe-hidden-tag-toggle').forEach(button => {
+        button.addEventListener('click', () => {
+            const tag = String(button.dataset.hideTag || '').trim();
+            if (!tag) return;
+            const settings = getSettings();
+            const hidden = Array.isArray(settings.wardrobeHiddenTags) ? [...settings.wardrobeHiddenTags] : [];
+            const index = hidden.findIndex(value => String(value).toLowerCase() === tag.toLowerCase());
+            if (index >= 0) hidden.splice(index, 1); else hidden.push(tag);
+            settings.wardrobeHiddenTags = hidden;
+            saveSettings();
+            renderQuickWardrobeList();
+        });
+    });
+    container.querySelector('.iig-wardrobe-clear-hidden-tags')?.addEventListener('click', () => {
+        const settings = getSettings();
+        settings.wardrobeHiddenTags = [];
         saveSettings();
         renderQuickWardrobeList();
     });

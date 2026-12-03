@@ -3477,3 +3477,84 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
         font-size: 11px;
     }
 }
+
+
+/* Keep the tag filter as small pills; do not inherit SillyTavern's oversized menu_button sizing. */
+#iig-wardrobe-modal .iig-wardrobe-tagbar {
+    display: flex !important;
+    flex-flow: row wrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 7px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-tagbar > button,
+#iig-wardrobe-modal .iig-wardrobe-tagbar > button:hover,
+#iig-wardrobe-modal .iig-wardrobe-tagbar > button:focus,
+#iig-wardrobe-modal .iig-wardrobe-tagbar > button:focus-visible {
+    display: inline-flex !important;
+    flex: 0 0 auto !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    max-height: 34px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    box-sizing: border-box !important;
+    border-width: 1px !important;
+    border-style: solid !important;
+    border-radius: 999px !important;
+    box-shadow: none !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+    line-height: 1 !important;
+    text-align: center !important;
+    text-indent: 0 !important;
+    white-space: nowrap !important;
+    text-transform: none !important;
+    letter-spacing: normal !important;
+    writing-mode: horizontal-tb !important;
+    cursor: pointer !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-tagbar > .iig-wardrobe-hide-tags-mode {
+    padding: 0 12px !important;
+    border-color: color-mix(in srgb, var(--iig-wr-accent, #e9b5c8) 55%, transparent) !important;
+    background: transparent !important;
+    color: var(--iig-wr-text, #eee) !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-tagbar > .iig-wardrobe-hide-tags-mode.is-on {
+    background: color-mix(in srgb, var(--iig-wr-accent, #e9b5c8) 18%, transparent) !important;
+    border-color: var(--iig-wr-accent, #e9b5c8) !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-tagbar > .iig-wardrobe-tag {
+    padding: 0 12px !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-tagbar > .iig-wardrobe-clear-hidden-tags {
+    border-color: color-mix(in srgb, var(--iig-wr-text, #eee) 30%, transparent) !important;
+    background: transparent !important;
+    color: var(--iig-wr-text, #eee) !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-tagbar > button i {
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+    font-size: 12px !important;
+}
+@media (max-width: 600px) {
+    #iig-wardrobe-modal .iig-wardrobe-tagbar { gap: 6px !important; }
+    #iig-wardrobe-modal .iig-wardrobe-tagbar > button {
+        height: 32px !important;
+        min-height: 32px !important;
+        max-height: 32px !important;
+        padding-inline: 10px !important;
+        font-size: 11px !important;
+    }
+}

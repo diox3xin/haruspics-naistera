@@ -2810,3 +2810,233 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
     width: 100%;
     box-sizing: border-box;
 }
+
+
+/* ============================================================
+   UX POLISH — consistent controls, clear focus and touch targets
+   ============================================================ */
+.iig-settings .menu_button,
+.iig-settings button {
+    box-sizing: border-box;
+    touch-action: manipulation;
+}
+.iig-settings .menu_button:focus-visible,
+.iig-settings button:focus-visible,
+.iig-settings input:focus-visible,
+.iig-settings select:focus-visible,
+.iig-settings textarea:focus-visible,
+.iig-settings summary:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--iig-accent) 82%, white);
+    outline-offset: 2px;
+}
+.iig-settings .menu_button[disabled],
+.iig-settings button[disabled],
+.iig-settings [aria-disabled="true"] {
+    opacity: .45;
+    cursor: not-allowed;
+}
+.iig-settings input.text_pole,
+.iig-settings select.text_pole,
+.iig-settings select {
+    box-sizing: border-box;
+    min-width: 0;
+}
+.iig-settings .iig-collapsible-header {
+    min-height: 42px;
+    box-sizing: border-box;
+}
+.iig-settings .flex-row > * { min-width: 0; }
+
+/* NPC library: search stays reachable and the count reflects filtered results. */
+#iig_npc_list { min-width: 0; }
+#iig_npc_list .iig-npc-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    display: grid;
+    grid-template-columns: minmax(100px, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px;
+    padding: 8px;
+    border: 1px solid rgba(255, 182, 193, .2);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--iig-surface, #171318) 94%, transparent);
+    backdrop-filter: blur(10px);
+}
+#iig_npc_list .iig-npc-search {
+    width: 100%;
+    min-height: 38px;
+    margin: 0;
+    font-size: 14px;
+}
+#iig_npc_list .iig-npc-count {
+    color: var(--iig-text-muted, #aaa);
+    font-size: 12px;
+    white-space: nowrap;
+    text-align: right;
+}
+#iig_npc_list .iig-npc-folder-create {
+    min-height: 38px;
+}
+#iig_npc_list .iig-npc-no-results {
+    margin: 8px 0 12px;
+    padding: 12px;
+    border: 1px dashed rgba(255,255,255,.14);
+    border-radius: 9px;
+    color: var(--iig-text-muted, #aaa);
+    font-size: 13px;
+    text-align: center;
+}
+#iig_npc_list .iig-npc-folder-section[hidden],
+#iig_npc_list .iig-npc-card[hidden],
+#iig_npc_list .iig-npc-no-results[hidden] {
+    display: none !important;
+}
+#iig_npc_list .iig-npc-card {
+    min-width: 0;
+    transition: border-color .15s ease, background .15s ease;
+}
+#iig_npc_list .iig-npc-card:hover {
+    border-color: color-mix(in srgb, var(--iig-accent) 32%, transparent) !important;
+}
+#iig_npc_list .iig-npc-card-head { min-width: 0; }
+#iig_npc_list .iig-npc-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+}
+#iig_npc_list .iig-npc-icon-btn {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+    border-radius: 9px;
+    touch-action: manipulation;
+}
+#iig_npc_list .iig-npc-folder-select {
+    min-height: 36px;
+    max-width: 150px !important;
+    font-size: 12px !important;
+}
+#iig_npc_list .iig-npc-text-btn,
+#iig_npc_list .iig-npc-folder-create {
+    min-height: 36px;
+    border-radius: 9px;
+    touch-action: manipulation;
+}
+#iig_npc_list .npc-outfits-grid {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+#iig_npc_list .npc-outfit-card {
+    flex: 0 0 76px;
+}
+#iig_npc_list textarea.text_pole {
+    box-sizing: border-box;
+    min-height: 76px;
+    line-height: 1.5;
+}
+#iig_npc_list .iig-npc-appearance-format button {
+    min-height: 34px;
+}
+
+/* Phone layout: keep the NPC's name readable and move folder selection to its own row. */
+@media (max-width: 600px) {
+    #iig_npc_list .iig-npc-toolbar {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 7px;
+        padding: 7px;
+    }
+    #iig_npc_list .iig-npc-search {
+        grid-column: 1 / -1;
+        min-height: 42px;
+    }
+    #iig_npc_list .iig-npc-count {
+        grid-column: 2;
+        grid-row: 2;
+        align-self: center;
+    }
+    #iig_npc_list .iig-npc-folder-create {
+        grid-column: 1;
+        grid-row: 2;
+        justify-self: start;
+        min-height: 40px;
+    }
+    #iig_npc_list .iig-npc-card { padding: 9px !important; }
+    #iig_npc_list .iig-npc-card-head {
+        display: grid !important;
+        grid-template-columns: 22px 42px minmax(0, 1fr) 38px 38px;
+        gap: 7px !important;
+        align-items: center;
+    }
+    #iig_npc_list .iig-npc-card-head > input[type="checkbox"] {
+        grid-column: 1;
+        grid-row: 1 / 3;
+        justify-self: center;
+        width: 18px;
+        height: 18px;
+        margin: 0;
+    }
+    #iig_npc_list .iig-npc-preview {
+        grid-column: 2;
+        grid-row: 1;
+        width: 42px !important;
+        height: 42px !important;
+    }
+    #iig_npc_list .iig-npc-name {
+        grid-column: 3;
+        grid-row: 1;
+        min-width: 0;
+        white-space: normal;
+        line-height: 1.25;
+    }
+    #iig_npc_list .iig-npc-expand-btn {
+        grid-column: 4;
+        grid-row: 1;
+    }
+    #iig_npc_list .iig-npc-delete-btn {
+        grid-column: 5;
+        grid-row: 1;
+    }
+    #iig_npc_list .iig-npc-folder-select {
+        grid-column: 2 / -1;
+        grid-row: 2;
+        width: 100%;
+        max-width: none !important;
+        min-height: 38px;
+        font-size: 13px !important;
+    }
+    #iig_npc_list .iig-npc-appearance-format { gap: 6px; }
+    #iig_npc_list .iig-npc-appearance-format button {
+        flex: 1 1 120px;
+        min-height: 38px;
+        white-space: normal;
+    }
+    #iig_npc_list .iig-npc-text-btn {
+        flex: 1 1 120px;
+        min-height: 40px;
+        padding: 8px 10px;
+        white-space: normal !important;
+        text-align: center;
+        justify-content: center;
+    }
+    #iig_npc_list .npc-outfit-name {
+        min-width: 0;
+        min-height: 40px;
+    }
+    #iig_npc_list .npc-outfit-add {
+        min-height: 40px;
+    }
+    #iig_npc_list .npc-outfits-grid {
+        max-height: 220px !important;
+        padding-bottom: 4px;
+    }
+    .iig-settings .menu_button:not(.iig-refresh-btn) {
+        touch-action: manipulation;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    #iig_npc_list .iig-npc-card { transition: none; }
+}

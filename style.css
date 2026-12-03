@@ -3273,3 +3273,166 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
         padding-right: 42px;
     }
 }
+
+
+/* Compact, isolated wardrobe display controls (override SillyTavern's generic form/button rules). */
+#iig-wardrobe-modal .iig-wardrobe-display-tools {
+    display: flex !important;
+    flex-flow: row wrap !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 0 10px !important;
+    padding: 0 !important;
+    position: relative !important;
+    z-index: 2;
+}
+#iig-wardrobe-modal .iig-wardrobe-size-control {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(76px, .8fr) 40px !important;
+    align-items: center !important;
+    flex: 1 1 190px !important;
+    gap: 8px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    min-height: 48px !important;
+    margin: 0 !important;
+    padding: 6px 9px !important;
+    box-sizing: border-box !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-size-label {
+    display: block !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    font-size: 12px !important;
+    line-height: 1.2 !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-size-label i {
+    margin-right: 4px;
+}
+#iig-wardrobe-modal input.iig-wardrobe-card-size,
+#iig-wardrobe-modal .iig-wardrobe-card-size {
+    display: block !important;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 24px !important;
+    min-height: 24px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    outline-offset: 3px;
+    background: transparent !important;
+    box-shadow: none !important;
+    accent-color: var(--iig-wr-accent, #e9b5c8);
+    cursor: pointer;
+    touch-action: pan-y;
+}
+#iig-wardrobe-modal .iig-wardrobe-card-size::-webkit-slider-runnable-track {
+    height: 5px;
+    border: 0;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--iig-wr-text, #eee) 25%, transparent);
+}
+#iig-wardrobe-modal .iig-wardrobe-card-size::-moz-range-track {
+    height: 5px;
+    border: 0;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--iig-wr-text, #eee) 25%, transparent);
+}
+#iig-wardrobe-modal .iig-wardrobe-card-size::-webkit-slider-thumb {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    margin-top: -5.5px;
+    border: 2px solid var(--iig-wr-accent, #e9b5c8);
+    border-radius: 50%;
+    background: var(--iig-wr-bg, #171318);
+    box-shadow: 0 1px 4px #0008;
+}
+#iig-wardrobe-modal .iig-wardrobe-card-size::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border: 2px solid var(--iig-wr-accent, #e9b5c8);
+    border-radius: 50%;
+    background: var(--iig-wr-bg, #171318);
+    box-shadow: 0 1px 4px #0008;
+}
+#iig-wardrobe-modal .iig-wardrobe-size-value {
+    display: block !important;
+    min-width: 0 !important;
+    width: 40px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+    text-align: right !important;
+    white-space: nowrap !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-view-switch {
+    display: inline-flex !important;
+    flex: 0 0 auto !important;
+    align-self: stretch !important;
+    align-items: center !important;
+    gap: 3px !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 3px !important;
+    box-sizing: border-box !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-view-switch button,
+#iig-wardrobe-modal .iig-wardrobe-view-switch button:hover,
+#iig-wardrobe-modal .iig-wardrobe-view-switch button:focus {
+    display: inline-flex !important;
+    flex: 0 0 auto !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    margin: 0 !important;
+    padding: 0 9px !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+    font-weight: 500 !important;
+    white-space: nowrap !important;
+    text-transform: none !important;
+}
+#iig-wardrobe-modal .iig-wardrobe-view-switch button i {
+    font-size: 13px;
+}
+#iig-wardrobe-modal .iig-wardrobe-view-switch button.is-active {
+    color: var(--iig-wr-bg, #171318) !important;
+    background: var(--iig-wr-accent, #e9b5c8) !important;
+}
+@media (max-width: 480px) {
+    #iig-wardrobe-modal .iig-wardrobe-display-tools { gap: 6px !important; }
+    #iig-wardrobe-modal .iig-wardrobe-size-control {
+        grid-template-columns: minmax(0, 1fr) minmax(58px, .7fr) 36px !important;
+        flex-basis: 170px !important;
+        gap: 5px !important;
+        padding: 5px 7px !important;
+    }
+    #iig-wardrobe-modal .iig-wardrobe-size-label { font-size: 11px !important; }
+    #iig-wardrobe-modal .iig-wardrobe-size-value { width: 36px !important; font-size: 11px !important; }
+    #iig-wardrobe-modal .iig-wardrobe-view-switch button {
+        height: 36px !important;
+        min-height: 36px !important;
+        padding: 0 7px !important;
+        font-size: 11px !important;
+    }
+}

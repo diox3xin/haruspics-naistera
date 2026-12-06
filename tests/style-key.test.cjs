@@ -56,3 +56,17 @@ test('buildEffectiveStyle strips trailing/double commas and newlines while prese
         '0.9::artist:smewed::, 0.8::artist:baichuan baichuan::, masterpiece, clear facial features',
     );
 });
+
+test('buildEffectiveStyle preserves paragraph breaks for multi-paragraph Nano Banana styles', () => {
+    settings.defaultStyle = '';
+    settings.styleGalleryItems.push({
+        id: 'banana',
+        name: 'Banana Prose',
+        prompt: 'STYLE: "Painterly romantasy,\nwarm oil strokes,"\n\nNEGATIVE: "3d render, flat anime"',
+    });
+    settings.activeStyleIds = ['banana'];
+    assert.equal(
+        context.build(''),
+        'STYLE: "Painterly romantasy, warm oil strokes,"\n\nNEGATIVE: "3d render, flat anime"',
+    );
+});

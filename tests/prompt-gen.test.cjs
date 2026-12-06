@@ -64,7 +64,10 @@ test('the request says not to continue the roleplay and keeps the message apart 
 });
 
 test('NovelAI gets a tag hint, Nano Banana / GPT Image get a text-prompt hint', () => {
-    assert.match(context.ctx(chat[3], { prompt: 'x' }, { apiType: 'novelai-direct' }), /Target image model: NovelAI/);
+    const naiHint = context.ctx(chat[3], { prompt: 'x' }, { apiType: 'novelai-direct' });
+    assert.match(naiHint, /Target image model: NovelAI \(tag-based\)/);
+    assert.doesNotMatch(naiHint, /\(anime, tag-based\)|strictly 2D anime style/);
+    assert.match(naiHint, /Do NOT add art style, artist, rendering, or quality tags/);
     assert.match(context.ctx(chat[3], { prompt: 'x' }, { apiType: 'naistera', naisteraModel: 'novelai-v4' }), /NovelAI/);
     const gpt = context.ctx(chat[3], { prompt: 'x' }, { apiType: 'openai', model: 'gpt-image-1' });
     assert.doesNotMatch(gpt, /NovelAI/);

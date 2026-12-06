@@ -1387,10 +1387,10 @@ function isNovelAIPromptTarget(settings = getSettings()) {
 function imagePromptTargetHint(settings = getSettings()) {
     if (isNovelAIPromptTarget(settings)) {
         return [
-            'Target image model: NovelAI (anime, tag-based). Write comma-separated English tags. If several characters are in the picture, write the shared scene first, then one block per character, separated by " | ".',
+            'Target image model: NovelAI (tag-based). Write comma-separated English tags. Do NOT add art style, artist, rendering, or quality tags (such as anime, painterly, realistic, masterpiece, best quality) — the active style preset controls the visual style. If several characters are in the picture, write the shared scene first, then one block per character, separated by " | ".',
             'Put ONLY shared composition, setting, lighting and camera in the base part before "|"; NEVER put one person\'s clothes, accessories or hair/eye details into the base part, or they will bleed onto other characters and NPCs.',
             'Start every "|" character block with the count tag (1girl/1boy) and that character\'s exact name, followed by their pose, expression and action; do not invent new clothes if their outfit is already managed by the extension.',
-            'If a dog or other animal appears in the scene, keep it strictly 2D anime style matching the artwork — NEVER use realistic, photorealistic, photo, detailed fur, realistic fur or 3d.',
+            'If a dog or other animal appears in the scene, keep it matching the artwork style — NEVER use realistic, photorealistic, photo, detailed fur, realistic fur or 3d.',
         ].join(' ');
     }
     const model = String((settings.apiType === 'naistera' ? settings.naisteraModel : settings.model) || '').toLowerCase();
@@ -2086,10 +2086,22 @@ function buildEffectiveStyle(tagStyle = '') {
         .map(id => settings.styleGalleryItems.find(item => item.id === id))
         .filter(item => item?.prompt?.trim())
         .map(item => item.prompt.trim());
-    return [settings.defaultStyle, ...active, resolved.text]
-        .map(part => String(part || '').replace(/[\r\n]+/g, ' ').replace(/,\s*,+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, ''))
-        .filter(Boolean)
-        .join(', ');
+    const cleanPart = part => {
+        const normalized = String(part || '').replace(/\r\n/g, '\n').trim();
+        if (!normalized) return '';
+        if (/\n\s*\n/.test(normalized)) {
+            return normalized
+                .split(/\n\s*\n+/)
+                .map(para => para.replace(/[\r\n]+/g, ' ').replace(/,\s*,+/g, ', ').trim())
+                .filter(Boolean)
+                .join('\n\n')
+                .replace(/^[\s,]+|[\s,]+$/g, '');
+        }
+        return normalized.replace(/[\r\n]+/g, ' ').replace(/,\s*,+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
+    };
+    const parts = [settings.defaultStyle, ...active, resolved.text].map(cleanPart).filter(Boolean);
+    const hasParagraphs = parts.some(part => part.includes('\n\n'));
+    return parts.join(hasParagraphs ? '\n\n' : ', ');
 }
 
 function ensureNegativeGalleryItemDefaults(item) {
@@ -5619,23 +5631,39 @@ async function generateImageNaistera(prompt, style, refData, options = {}) {
     const { imageRefs = [], textOnlyClothing = [], textDirectives = [] } = refData || {};
 
     const promptParts = [];
-    const useNovelAICaptions = isNaisteraNovelAIModel(model)
+    const cleanTagPart = value => String(value || '').replace(/[\r\n]+/g, ' ').replace(/,\s*,+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
+    const naisteraNovelAI = isNaisteraNovelAIModel(model);
+    const useNovelAICaptions = naisteraNovelAI
         && descriptionMode !== 'none'
         && typeof buildNovelAICaptions === 'function'
         && ((refData?.people?.length || 0) > 0 || (refData?.personTags?.length || 0) > 0 || String(prompt || '').includes('|'));
     if (useNovelAICaptions) {
         const captions = buildNovelAICaptions(prompt, refData);
-        const cleanTagPart = value => String(value || '').replace(/[\r\n]+/g, ' ').replace(/,\s*,+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
         const baseLine = [style, ...textDirectives, ...captions.base].map(cleanTagPart).filter(Boolean).join(', ');
         const cleanChars = captions.characters.map(cleanTagPart).filter(Boolean);
         const combined = cleanChars.length > 0
             ? [baseLine, ...cleanChars].filter(Boolean).join(' | ')
             : baseLine;
         if (combined) promptParts.push(combined);
+    } else if (naisteraNovelAI) {
+        if (style) promptParts.push(style);
+        if (descriptionMode === 'as-is') {
+            promptParts.push(...textDirectives);
+            for (const clothing of textOnlyClothing) {
+                if (clothing.description) promptParts.push(clothing.description);
+            }
+        }
+        if (descriptionMode === 'character-prompt') {
+            const descriptions = [...textDirectives, ...textOnlyClothing]
+                .map(formatNaisteraDescription)
+                .filter(Boolean);
+            if (descriptions.length > 0) promptParts.push(...descriptions);
+        }
+        promptParts.push(prompt);
     } else {
         // sillyimages sends NovelAI styles as ordinary prompt text, while other
         // Naistera models receive the explicit style marker.
-        if (style) promptParts.push(isNaisteraNovelAIModel(model) ? style : `[Style: ${style}]`);
+        if (style) promptParts.push(`[Style: ${style}]`);
         if (descriptionMode === 'as-is') {
             promptParts.push(...textDirectives);
             for (const clothing of textOnlyClothing) {
@@ -5660,7 +5688,7 @@ async function generateImageNaistera(prompt, style, refData, options = {}) {
     if (aspectRatio !== askedRatio) iigLog('INFO', `Naistera: aspect ratio ${askedRatio} → ${aspectRatio} (Naistera has no ${askedRatio})`);
 
     const body = {
-        prompt: promptParts.join('\n\n'),
+        prompt: naisteraNovelAI ? promptParts.map(cleanTagPart).filter(Boolean).join(', ') : promptParts.join('\n\n'),
         aspect_ratio: aspectRatio,
         model,
     };
@@ -5674,8 +5702,14 @@ async function generateImageNaistera(prompt, style, refData, options = {}) {
     if (negativePrompt && modelInfo?.negativePrompt === true) body.negative_prompt = negativePrompt;
     // Naistera takes only «digital» / «realism» (anything else is a 400 «invalid preset»).
     const preset = String(options.preset ?? settings.naisteraPreset ?? '').trim().toLowerCase();
-    if (NAISTERA_PRESETS.includes(preset)) body.preset = preset;
-    else if (preset) iigLog('WARN', `Naistera: preset "${preset}" is not one of ${NAISTERA_PRESETS.join(', ')}, not sent`);
+    const skipNovelaiPreset = naisteraNovelAI && !options.preset && Boolean(String(style || '').trim());
+    if (skipNovelaiPreset) {
+        if (preset) iigLog('INFO', `Naistera: skipping preset "${preset}" for ${model} so it does not override the active NovelAI style`);
+    } else if (NAISTERA_PRESETS.includes(preset)) {
+        body.preset = preset;
+    } else if (preset) {
+        iigLog('WARN', `Naistera: preset "${preset}" is not one of ${NAISTERA_PRESETS.join(', ')}, not sent`);
+    }
 
     const sendRefs = imageRefs.length > 0 && modelInfo?.references !== false && !options._noRefs && !naisteraNoRefModels.has(model);
     const refsDropped = imageRefs.length > 0 && (options._noRefs || naisteraNoRefModels.has(model) || modelInfo?.references === false);
@@ -5695,7 +5729,7 @@ async function generateImageNaistera(prompt, style, refData, options = {}) {
     }
     if (settings.naisteraPolling) body.sync = false;
 
-    iigLog('INFO', `Naistera request: model=${model}, refs=${body.reference_objects?.length || 0}, polling=${!!settings.naisteraPolling}`);
+    iigLog('INFO', `Naistera request: model=${model}, refs=${body.reference_objects?.length || 0}, style=${style ? `${String(style).length} chars` : 'none'}, polling=${!!settings.naisteraPolling}`);
     const sentRequest = { scene: String(prompt || ''), prompt: body.prompt, aspect_ratio: body.aspect_ratio, model, preset: body.preset || '', refs: body.reference_objects?.length || 0, at: Date.now() };
 
     // Debug: show ref counts on mobile (temporary diagnostic)
@@ -6039,7 +6073,7 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
     const centers = characterCaptions.map(text => novelAICenterFor(text));
     const useCoords = centers.some(Boolean);
     const centerOf = index => centers[index] || { x: 0.5, y: 0.5 };
-    iigLog('INFO', `NovelAI ${direct ? 'direct' : 'SillyTavern'}: model=${body.model}, size=${width}x${height}, text=${body.prompt.length} chars, character prompts=${characterCaptions.length}`);
+    iigLog('INFO', `NovelAI ${direct ? 'direct' : 'SillyTavern'}: model=${body.model}, size=${width}x${height}, style=${style ? `${String(style).length} chars` : 'none'}, text=${body.prompt.length} chars, character prompts=${characterCaptions.length}`);
     const negative = body.negative_prompt || '';
     const directBody = direct ? {
         action: 'generate', input: body.prompt, model: body.model,
@@ -8008,6 +8042,22 @@ async function runImageFromPrompt(messageId, { auto = false } = {}) {
     }
 }
 
+function refreshPromptPanelsStyleMeta() {
+    if (typeof document === 'undefined') return;
+    const context = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext?.() : null;
+    const chat = context?.chat;
+    const globalNegative = getActiveNegativePrompt() || 'не выбран';
+    document.querySelectorAll('.iig-prompt-panel').forEach(panel => {
+        const messageId = Number(panel.closest('.mes')?.getAttribute('mesid'));
+        const message = Number.isFinite(messageId) ? chat?.[messageId] : null;
+        const state = message?.extra?.iig_prompt_block || {};
+        const style = buildEffectiveStyle(state.tagStyle || '') || 'не выбран';
+        const dds = panel.querySelectorAll('.iig-pp-meta dl dd');
+        if (dds[0]) dds[0].textContent = style;
+        if (dds[1]) dds[1].textContent = globalNegative;
+    });
+}
+
 function renderPromptPanel(panel, messageId) {
     const context = SillyTavern.getContext();
     const message = context.chat?.[messageId];
@@ -9540,6 +9590,7 @@ function renderStyleGallery() {
         card.addEventListener('click', () => {
             const result = toggleActiveStyle(itemId);
             renderStyleGallery();
+            refreshPromptPanelsStyleMeta();
             if (result?.appliedPreset) {
                 refreshApiPresetUIFromSettings?.();
                 toastr.info(`Профиль подключения «${result.appliedPreset.name}» применён`, 'Галерея стилей', { timeOut: 2500 });
@@ -9554,6 +9605,7 @@ function renderStyleGallery() {
             if (!edited) return;
             updateStyleGalleryItem(itemId, edited);
             renderStyleGallery();
+            refreshPromptPanelsStyleMeta();
             toastr.success('Стиль обновлён', 'Галерея стилей');
         });
 
@@ -9583,6 +9635,7 @@ function renderStyleGallery() {
             if (!confirm(`Удалить стиль "${item?.name || 'Style'}"?`)) return;
             removeStyleGalleryItem(itemId);
             renderStyleGallery();
+            refreshPromptPanelsStyleMeta();
             toastr.info('Стиль удалён', 'Галерея стилей');
         });
     });
@@ -9617,6 +9670,7 @@ function renderNegativeGallery() {
             settings.activeNegativeId = settings.activeNegativeId === id ? '' : id;
             saveSettings();
             renderNegativeGallery();
+            refreshPromptPanelsStyleMeta();
         });
         row.querySelector('.iig-negative-edit')?.addEventListener('click', event => {
             event.stopPropagation();
@@ -9630,6 +9684,7 @@ function renderNegativeGallery() {
             item.prompt = value.trim();
             saveSettings();
             renderNegativeGallery();
+            refreshPromptPanelsStyleMeta();
         });
         row.querySelector('.iig-negative-delete')?.addEventListener('click', event => {
             event.stopPropagation();
@@ -9638,6 +9693,7 @@ function renderNegativeGallery() {
             if (settings.activeNegativeId === id) settings.activeNegativeId = '';
             saveSettings();
             renderNegativeGallery();
+            refreshPromptPanelsStyleMeta();
         });
     });
 }
@@ -11538,7 +11594,7 @@ function bindSettingsEvents() {
     document.getElementById('iig_image_size')?.addEventListener('change', (e) => { settings.imageSize = e.target.value; saveSettings(); });
     document.getElementById('iig_gemini_random_format')?.addEventListener('change', (e) => { settings.geminiRandomFormat = e.target.checked; saveSettings(); });
 
-    document.getElementById('iig_default_style')?.addEventListener('input', (e) => { settings.defaultStyle = e.target.value; saveSettings(); });
+    document.getElementById('iig_default_style')?.addEventListener('input', (e) => { settings.defaultStyle = e.target.value; saveSettings(); refreshPromptPanelsStyleMeta(); });
 
     const promptGenModelPlaceholder = (source) => source === 'tavern'
         ? '-- Модель подключения SillyTavern --'

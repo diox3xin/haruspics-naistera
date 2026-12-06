@@ -193,3 +193,20 @@ test('model with references: false converts imageRefs descriptions to text inste
     assert.equal(calls[0].body.reference_objects, undefined);
     assert.match(calls[0].body.prompt, /\[CLOTHING for Hero: white striped shirt\]/);
 });
+
+test('Naistera NovelAI without "|" joins style and prompt with ", " and skips naisteraPreset when custom style is active', async () => {
+    reset({ naisteraModel: 'novelai-v4.5', naisteraPreset: 'digital' });
+    answers = [ok(), ok(), ok()];
+
+    await context.generateImageNaistera('1girl, forest, ', '0.9::artist:smewed::, masterpiece,', {}, {});
+    assert.equal(calls[0].body.prompt, '0.9::artist:smewed::, masterpiece, 1girl, forest');
+    assert.equal(calls[0].body.preset, undefined);
+
+    await context.generateImageNaistera('1girl, forest', '', {}, {});
+    assert.equal(calls[1].body.preset, 'digital');
+
+    reset({ naisteraModel: 'nano-banana-2-lite', naisteraPreset: 'digital' });
+    answers = [ok()];
+    await context.generateImageNaistera('1girl, forest', 'painterly', {}, {});
+    assert.equal(calls[0].body.preset, 'digital');
+});

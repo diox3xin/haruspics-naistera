@@ -1493,8 +1493,26 @@ async function cleanGeneratedImagePrompt(text) {
     if (fromTags.length) {
         return { prompt: fromTags.map(tag => tag.prompt.trim()).join('\n\n'), style: fromTags[0].style || '', fromTag: true };
     }
+    if (/data-iig-instruction|<naicom\b/i.test(raw)) {
+        const cleanJsonStr = value => String(value || '')
+            .replace(/\\"/g, '"')
+            .replace(/\\n/g, ' ')
+            .replace(/\\\\/g, '\\')
+            .replace(/^[\s"']+|[\s"']+$/g, '')
+            .trim();
+        const promptMatch = raw.match(/"prompt"\s*:\s*"((?:[^"\\]|\\.)*?)"\s*(?:,\s*"(?:aspect_ratio|aspectRatio|image_size|imageSize|style|negative_prompt|negativePrompt|quality|preset)|})/i)
+            || raw.match(/"prompt"\s*:\s*"((?:[^"\\]|\\.)*)/i);
+        if (promptMatch && cleanJsonStr(promptMatch[1])) {
+            const styleMatch = raw.match(/"style"\s*:\s*"((?:[^"\\]|\\.)*)"/i);
+            const extractedPrompt = decodeNumericEntities(cleanJsonStr(promptMatch[1]));
+            const extractedStyle = styleMatch ? decodeNumericEntities(cleanJsonStr(styleMatch[1])) : '';
+            if (extractedPrompt) return { prompt: extractedPrompt, style: extractedStyle, fromTag: true };
+        }
+    }
     const prompt = raw
         .replace(/<(think|thinking|thought|rp_plan|plan)>[\s\S]*?<\/\1>/gi, '')
+        .replace(/<\/?naicom\b[^>]*>/gi, '')
+        .replace(/<img\b[^>]*data-iig-instruction\s*=[^>]*>?/gi, '')
         .replace(/^```[a-z]*\s*|```\s*$/gim, '')
         .trim()
         .replace(/^\**(?:image\s+)?prompt\**\s*:\s*/i, '')
@@ -1789,6 +1807,7 @@ async function generateImagePromptForMessage(messageId, signal, onChunk = null) 
         instructionId: instruction.id,
         sourceHash: promptSourceHash(message.mes),
         prompt,
+        tagStyle: cleaned.style || '',
         style: buildEffectiveStyle(cleaned.style),
         negativePrompt: getActiveNegativePrompt(),
         updatedAt: Date.now(),
@@ -1803,10 +1822,14 @@ async function generateImageFromPromptBlock(messageId, panel, signal) {
     const state = message?.extra?.iig_prompt_block;
     if (!message || !state?.prompt) throw new Error('Сначала сгенерируйте или введите промпт');
     const status = panel?.querySelector('.iig-prompt-status');
+    const effectiveStyle = buildEffectiveStyle(state.tagStyle || '');
+    const effectiveNegative = getActiveNegativePrompt();
+    state.style = effectiveStyle;
+    state.negativePrompt = effectiveNegative;
     const refs = await collectReferenceImages(state.prompt).catch(() => ({ imageRefs: [], textOnlyClothing: [], warnings: [] }));
-    const dataUrl = await generateImageWithRetry(state.prompt, buildEffectiveStyle(''), text => {
+    const dataUrl = await generateImageWithRetry(state.prompt, effectiveStyle, text => {
         if (status) status.textContent = text;
-    }, { negativePrompt: getActiveNegativePrompt() || state.negativePrompt, refData: refs, signal });
+    }, { negativePrompt: effectiveNegative, refData: refs, signal });
     if (status) status.textContent = 'Сохранение...';
     state.imagePath = await saveImageToFile(dataUrl);
     state.updatedAt = Date.now();
@@ -2064,7 +2087,7 @@ function buildEffectiveStyle(tagStyle = '') {
         .filter(item => item?.prompt?.trim())
         .map(item => item.prompt.trim());
     return [settings.defaultStyle, ...active, resolved.text]
-        .map(part => (part || '').trim())
+        .map(part => String(part || '').replace(/[\r\n]+/g, ' ').replace(/,\s*,+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, ''))
         .filter(Boolean)
         .join(', ');
 }
@@ -4898,7 +4921,12 @@ function namesAppearInPrompt(names, prompt) {
 function nameLeadsTagIndex(names, prompt) {
     const tags = decodeNumericEntities(prompt).split(',');
     const regexps = nameRegexps(names, true);
-    return tags.findIndex(tag => regexps.some(regexp => regexp.test(tag)));
+    const subjectPrefixRe = /^(?:(?:\d+\+?|multiple\s+)?(?:boy|boys|girl|girls|other|others|person|people|solo)\b(?:\s+|:\s*))/i;
+    return tags.findIndex(tag => {
+        const clean = String(tag || '').trim();
+        const stripped = clean.replace(subjectPrefixRe, '');
+        return regexps.some(regexp => regexp.test(clean) || (stripped !== clean && regexp.test(stripped)));
+    });
 }
 
 function nameAppearsInPrompt(name, prompt) {
@@ -5597,9 +5625,11 @@ async function generateImageNaistera(prompt, style, refData, options = {}) {
         && ((refData?.people?.length || 0) > 0 || (refData?.personTags?.length || 0) > 0 || String(prompt || '').includes('|'));
     if (useNovelAICaptions) {
         const captions = buildNovelAICaptions(prompt, refData);
-        const baseLine = [style, ...textDirectives, ...captions.base].filter(Boolean).join(', ');
-        const combined = captions.characters.length > 0
-            ? [baseLine, ...captions.characters].filter(Boolean).join(' | ')
+        const cleanTagPart = value => String(value || '').replace(/[\r\n]+/g, ' ').replace(/,\s*,+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
+        const baseLine = [style, ...textDirectives, ...captions.base].map(cleanTagPart).filter(Boolean).join(', ');
+        const cleanChars = captions.characters.map(cleanTagPart).filter(Boolean);
+        const combined = cleanChars.length > 0
+            ? [baseLine, ...cleanChars].filter(Boolean).join(' | ')
             : baseLine;
         if (combined) promptParts.push(combined);
     } else {
@@ -5982,9 +6012,10 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
             ? getActiveNegativePrompt(settings)
             : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
         : String(options.negativePrompt || '').trim()) || String(settings.novelaiNegativePrompt || '').trim();
+    const cleanTagChunk = value => String(value || '').replace(/[\r\n]+/g, ' ').replace(/,\s*,+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '');
     const body = {
         // "Text:" must be the very last thing in the prompt; several texts go one per paragraph.
-        prompt: parts.filter(Boolean).join(', ') + (lettering.texts.length ? `, Text: ${lettering.texts.join('\n\n')}` : ''),
+        prompt: parts.map(cleanTagChunk).filter(Boolean).join(', ') + (lettering.texts.length ? `, Text: ${lettering.texts.join('\n\n')}` : ''),
         model: settings.novelaiModel,
         negative_prompt: lettering.texts.length ? negativeWithoutTextBan(negativeSource) : negativeSource,
         width,
@@ -6963,8 +6994,8 @@ async function parseImageTags(text, options = {}) {
 
         try {
             let nj = instructionJson
-                .replace(/"/g, '"').replace(/'/g, "'").replace(/'/g, "'")
-                .replace(/"/g, '"').replace(/&/g, '&')
+                .replace(/&quot;/gi, '"').replace(/&#0*39;/g, "'").replace(/&#x0*27;/gi, "'")
+                .replace(/&apos;/gi, "'").replace(/&amp;/gi, '&')
                 .replace(/\u201c/g, '"').replace(/\u201d/g, '"')
                 .replace(/\u2018/g, "'").replace(/\u2019/g, "'");
             const data = JSON.parse(nj);
@@ -7268,8 +7299,8 @@ async function processMessageTags(messageId) {
             for (const img of allImgs) {
                 const instr = img.getAttribute('data-iig-instruction');
                 if (!instr) continue;
-                const decoded = instr.replace(/"/g, '"').replace(/'/g, "'")
-                    .replace(/'/g, "'").replace(/"/g, '"').replace(/&/g, '&');
+                const decoded = instr.replace(/&quot;/gi, '"').replace(/&#0*39;/g, "'")
+                    .replace(/&#x0*27;/gi, "'").replace(/&apos;/gi, "'").replace(/&amp;/gi, '&');
                 if (decoded.includes(searchPrompt)) { targetElement = img; break; }
                 try {
                     const d = JSON.parse(decoded.replace(/'/g, '"'));
@@ -7985,8 +8016,8 @@ function renderPromptPanel(panel, messageId) {
     const settings = getSettings();
     const instruction = getPromptInstructions().find(item => item.id === state.instructionId) || getActivePromptInstruction();
     const expanded = expandedPromptPanels.has(messageId);
-    const style = state.style || buildEffectiveStyle('') || '';
-    const negative = state.negativePrompt || getActiveNegativePrompt() || '';
+    const style = buildEffectiveStyle(state.tagStyle || '') || '';
+    const negative = getActiveNegativePrompt() || '';
     const showFormat = !NOVELAI_API_TYPES.includes(settings.apiType);
     const image = state.imagePath ? escapeHtml(state.imagePath) : '';
 
@@ -8081,7 +8112,7 @@ function renderPromptPanel(panel, messageId) {
         message.extra.iig_prompt_block = {
             ...(message.extra.iig_prompt_block || {}),
             prompt: textarea.value.trim(),
-            style: buildEffectiveStyle(''),
+            style: buildEffectiveStyle(message.extra?.iig_prompt_block?.tagStyle || ''),
             negativePrompt: getActiveNegativePrompt(),
             updatedAt: Date.now(),
         };
@@ -9461,9 +9492,11 @@ function renderStyleGallery() {
     const activeIds = settings.activeStyleIds || [];
     const presets = Array.isArray(settings.apiPresets) ? settings.apiPresets : [];
     if (activeInfo) {
-        activeInfo.textContent = activeIds.length > 0
-            ? `Активных стилей: ${activeIds.length}`
-            : 'Активные стили не выбраны';
+        const activeItems = activeIds.map(id => items.find(i => i.id === id)).filter(Boolean);
+        const hasDefault = Boolean(String(settings.defaultStyle || '').trim());
+        activeInfo.textContent = activeItems.length > 0
+            ? `Активны (${activeItems.length}): ${activeItems.map(i => i.name || 'Style').join(', ')}${hasDefault ? ' + Общий стиль' : ''}`
+            : (hasDefault ? 'Включён только Общий стиль' : 'Активные стили не выбраны');
     }
 
     if (items.length === 0) {

@@ -370,3 +370,15 @@ test('Variety Boost in direct mode sets skip_cfg_above_sigma (58 for V4.5/V5, 19
     assert.equal(v3Body.parameters.sm, true);
     assert.equal(v3Body.parameters.sm_dyn, true);
 });
+
+test('NovelAI direct preserves weighted style tags verbatim without emitting double commas from trailing-comma styles', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pZHjTQAAAAASUVORK5CYII=', 'base64');
+    const med = setup({ ok: true, arrayBuffer: async () => zipPng(png) }, {
+        apiType: 'novelai-direct', novelaiApiKey: 'tok', novelaiModel: 'nai-diffusion-5-full-medium',
+    });
+    const rawStyle = '0.9::artist:smewed::, 0.8::artist:baichuan baichuan::, clear facial features,';
+    await med.generate('forest, night', rawStyle, {});
+    const body = JSON.parse(med.requests[0].init.body);
+    assert.equal(body.input, '0.9::artist:smewed::, 0.8::artist:baichuan baichuan::, clear facial features, forest, night');
+    assert.doesNotMatch(body.input, /,,/);
+});

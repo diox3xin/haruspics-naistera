@@ -42,3 +42,17 @@ test('a style that is both switched on and named by the tag is added once', () =
     settings.activeStyleIds = ['gouache'];
     assert.equal(context.build('milkpic_gouache'), 'STYLE: gouache');
 });
+
+test('buildEffectiveStyle strips trailing/double commas and newlines while preserving weights and case', () => {
+    settings.defaultStyle = '';
+    settings.styleGalleryItems.push({
+        id: 'med',
+        name: 'Medium Test',
+        prompt: '0.9::artist:smewed::, 0.8::artist:baichuan baichuan::,\nmasterpiece, clear facial features,',
+    });
+    settings.activeStyleIds = ['med'];
+    assert.equal(
+        context.build(''),
+        '0.9::artist:smewed::, 0.8::artist:baichuan baichuan::, masterpiece, clear facial features',
+    );
+});

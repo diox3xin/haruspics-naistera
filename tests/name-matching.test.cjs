@@ -60,4 +60,8 @@ test('a tag that starts with the name marks its owner; "looking at X" does not',
     assert.equal(context.leads(['Eveline'], 'girl, main frame, Eveline, frightened'), 2);
     assert.equal(context.leads(['Эвелин Гринвелл'], 'girl, Eveline smiling, pink hair'), 1);
     assert.equal(context.leads(['Bobby', 'Bob'], 'girl, messy bob, Bob'), 2);
+    assert.equal(context.leads(['Cassian Velerad'], 'boy Cassian Velerad, dark cloak'), 0);
+    assert.equal(context.leads(['Cassian Velerad'], '1boy Cassian Velerad, frowning'), 0);
+    assert.equal(context.leads(['Лянь Евэй'], '1girl Лянь Евэй, pink dress'), 0);
+    assert.equal(context.leads(['Eveline'], '1girl, looking at Eveline'), -1);
 });

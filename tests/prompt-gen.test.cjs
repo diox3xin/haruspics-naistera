@@ -96,3 +96,15 @@ test('profile appearances are given to the prompt model as fixed, with an order 
     assert.doesNotMatch(context.ctx(chat[3], { prompt: 'x' }, settings), /fixed_appearance/);
 });
 
+test('cleanGeneratedImagePrompt extracts prompt from broken/truncated naicom tags and parseImageTags decodes HTML entities', async () => {
+    const broken = `<naicom><img data-iig-instruction='{"prompt":"1boy, 1girl, comic, snowy night | boy Novak, smiling","aspect_ratio":2:3"[aspect ratio]","image_size":"1K"`;
+    const res1 = await context.clean(broken);
+    assert.equal(res1.prompt, '1boy, 1girl, comic, snowy night | boy Novak, smiling');
+    assert.doesNotMatch(res1.prompt, /<naicom|<img|data-iig-instruction/);
+
+    const entityEncoded = `<img data-iig-instruction='{&quot;prompt&quot;:&quot;1girl, cafe &amp; tea&quot;,&quot;style&quot;:&quot;Medium&quot;}' src="[IMG:GEN]">`;
+    const res2 = await context.clean(entityEncoded);
+    assert.equal(res2.prompt, '1girl, cafe & tea');
+    assert.equal(res2.style, 'Medium');
+});
+

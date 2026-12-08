@@ -9,6 +9,8 @@
  *       AbortController, request timeout, sequential generation, TreeWalker fix
  */
 
+import { createStudioController } from './studio.js';
+
 const MODULE_NAME = 'inline_image_gen';
 
 const processingMessages = new Set();
@@ -22,6 +24,8 @@ const pendingAutoPrompts = new Set();
 const promptPanels = new Map();
 let promptPanelObserver = null;
 let refreshApiPresetUIFromSettings = null;
+let studioController = null;
+let iigStudioBtn = null;
 
 const logBuffer = [];
 const MAX_LOG_ENTRIES = 200;
@@ -204,6 +208,15 @@ const defaultSettings = Object.freeze({
     refGenEndpoint: '',
     refGenApiKey: '',
     refGenModel: '',
+    // ===== Image Studio =====
+    studioButtonVisible: true,
+    studioShowMetaBadge: true,
+    studioConfirmDelete: true,
+    studioCustomTemplates: [],
+    studioRewriteContext: {},
+    studioRewriteBackend: 'chat',
+    studioRewriteModel: '',
+    studioPresetRuleByName: {},
     // ===== Recent models per dropdown bucket =====
     recentModels: {},
     // ===== NEW: Collapsed sections state =====
@@ -511,6 +524,139 @@ function isGeminiModel(modelId) {
     return /nano-banana|gemini|flash-image|imagen/i.test(String(modelId || ''));
 }
 
+function isGptImageModel(modelId) {
+    return /(?:^|[/:_-])(?:gpt-image|chatgpt-image)(?:$|[-_./:\d])/i.test(String(modelId || '').trim());
+}
+
+function isDallEModel(modelId) {
+    return /dall-e/i.test(String(modelId || ''));
+}
+
+function resolveOpenAIQuality(modelId, requestedQuality) {
+    const model = String(modelId || '').trim();
+    const q = String(requestedQuality || '').trim().toLowerCase();
+    if (!q) return null;
+    if (isGptImageModel(model)) {
+        if (q === 'hd') return 'high';
+        if (q === 'standard') return 'medium';
+        if (['low', 'medium', 'high', 'auto'].includes(q)) return q;
+        return null;
+    }
+    if (/dall-e-3/i.test(model)) {
+        if (q === 'high' || q === 'hd') return 'hd';
+        if (['standard', 'medium', 'low', 'auto'].includes(q)) return 'standard';
+        return null;
+    }
+    if (/dall-e-2/i.test(model)) return null;
+    return null;
+}
+
+function resolveOpenAISize(modelId, aspectRatio, configuredSize) {
+    const model = String(modelId || '').trim();
+    const isGpt = isGptImageModel(model);
+    const isDallE3 = /dall-e-3/i.test(model);
+    const isDallE2 = /dall-e-2/i.test(model);
+    const ratioStr = String(aspectRatio || '').trim().toLowerCase();
+    if (ratioStr === 'auto') return isGpt ? 'auto' : null;
+    if (ratioStr && ratioStr !== 'random') {
+        const [w, h] = ratioStr.split(':').map(Number);
+        if (w > 0 && h > 0) {
+            if (isDallE2) return '1024x1024';
+            if (isDallE3) {
+                if (w > h) return '1792x1024';
+                if (w < h) return '1024x1792';
+                return '1024x1024';
+            }
+            if (w > h) return '1536x1024';
+            if (w < h) return '1024x1536';
+            return '1024x1024';
+        }
+    }
+    const size = String(configuredSize || '').trim().toLowerCase();
+    if (isGpt) {
+        if (size === '1792x1024') return '1536x1024';
+        if (size === '1024x1792') return '1024x1536';
+        if (['1024x1024', '1536x1024', '1024x1536', 'auto'].includes(size)) return size;
+        if (!size || size === 'random') return 'auto';
+        return '1024x1024';
+    }
+    if (isDallE3) {
+        if (size === '1536x1024') return '1792x1024';
+        if (size === '1024x1536') return '1024x1792';
+        if (['1024x1024', '1792x1024', '1024x1792'].includes(size)) return size;
+        return '1024x1024';
+    }
+    if (isDallE2) {
+        if (['256x256', '512x512', '1024x1024'].includes(size)) return size;
+        return '1024x1024';
+    }
+    return configuredSize || '';
+}
+
+function imageMimeExtension(mimeType = 'image/png') {
+    const lower = String(mimeType || '').toLowerCase();
+    if (lower.includes('jpeg') || lower.includes('jpg')) return 'jpg';
+    if (lower.includes('webp')) return 'webp';
+    return 'png';
+}
+
+function base64ToImageBlob(base64, mimeType = 'image/png') {
+    const clean = String(base64 || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+    const bin = atob(clean);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mimeType || 'image/png' });
+}
+
+function isNonRetryableOpenAIRefusal(text) {
+    return /content_policy|safety|moderation|billing|insufficient_quota|invalid_api_key|unauthorized/i.test(String(text || ''));
+}
+
+function isEndpointFallbackError(error, statuses = [400, 404, 405, 422]) {
+    const msg = String(error?.message || error || '');
+    if (isNonRetryableOpenAIRefusal(msg)) return false;
+    if (/No image data in chat\/completions response/i.test(msg)) return true;
+    const match = msg.match(/API Error \((\d{3})\)/i);
+    if (!match) return false;
+    return statuses.includes(Number(match[1]));
+}
+
+function providerSupportsImageRefs(settings = null) {
+    const s = settings || (typeof getSettings === 'function' ? getSettings() : {});
+    const apiType = String(s?.apiType || '').trim();
+    if (!apiType) return false;
+    if (apiType === 'novelai' || apiType === 'novelai-direct') return false;
+    if (apiType === 'naistera') {
+        const model = typeof normalizeNaisteraModel === 'function'
+            ? normalizeNaisteraModel(s.naisteraModel)
+            : String(s.naisteraModel || '').trim();
+        if (!model) return true;
+        if (typeof isNaisteraNovelAIModel === 'function' ? isNaisteraNovelAIModel(model) : /novelai/i.test(model)) return false;
+        const info = typeof getNaisteraModelInfo === 'function' ? getNaisteraModelInfo(model) : null;
+        if (info && info.references === false) return false;
+        if (typeof naisteraNoRefModels !== 'undefined' && naisteraNoRefModels.has(model)) return false;
+        return true;
+    }
+    const isCloseRouter = apiType === 'closerouter'
+        || (typeof isCloseRouterEndpoint === 'function' && isCloseRouterEndpoint(s.endpoint) && ['openai', 'openai-chat', 'gemini'].includes(apiType));
+    if (isCloseRouter) {
+        const model = typeof closeRouterModelId === 'function' ? closeRouterModelId(s.model) : String(s.model || '').trim();
+        if (isDallEModel(model)) return false;
+        if (typeof closeRouterTextOnlyModels !== 'undefined' && closeRouterTextOnlyModels.has(model)) return false;
+        return true;
+    }
+    if (apiType === 'gemini' || apiType === 'openai-chat') return true;
+    if (apiType === 'openai') {
+        const model = String(s.model || '').trim();
+        if (isDallEModel(model)) return false;
+        if (isGptImageModel(model)) return true;
+        if (isGeminiModel(model)) return true;
+        if (typeof isRouterEndpoint === 'function' && isRouterEndpoint(s.endpoint)) return true;
+        return false;
+    }
+    return false;
+}
+
 function buildGeminiRequestCandidates(baseUrl, model, apiKey) {
     const clean = baseUrl.replace(/\/$/, '');
     const lower = clean.toLowerCase();
@@ -650,6 +796,14 @@ function getSettings() {
     if (!s.activeWardrobeRpg || typeof s.activeWardrobeRpg !== 'object' || Array.isArray(s.activeWardrobeRpg)) s.activeWardrobeRpg = {};
     if (!Array.isArray(s.npcFolders)) s.npcFolders = [];
     s.npcFolders = s.npcFolders.filter(folder => folder && typeof folder.id === 'string' && typeof folder.name === 'string');
+    if (typeof s.studioButtonVisible !== 'boolean') s.studioButtonVisible = true;
+    if (typeof s.studioShowMetaBadge !== 'boolean') s.studioShowMetaBadge = true;
+    if (typeof s.studioConfirmDelete !== 'boolean') s.studioConfirmDelete = true;
+    if (!Array.isArray(s.studioCustomTemplates) || s.studioCustomTemplates === defaultSettings.studioCustomTemplates) s.studioCustomTemplates = [];
+    if (!s.studioRewriteContext || typeof s.studioRewriteContext !== 'object' || Array.isArray(s.studioRewriteContext) || s.studioRewriteContext === defaultSettings.studioRewriteContext) s.studioRewriteContext = {};
+    if (!['chat', 'custom'].includes(s.studioRewriteBackend)) s.studioRewriteBackend = 'chat';
+    s.studioRewriteModel = String(s.studioRewriteModel || '');
+    if (!s.studioPresetRuleByName || typeof s.studioPresetRuleByName !== 'object' || Array.isArray(s.studioPresetRuleByName) || s.studioPresetRuleByName === defaultSettings.studioPresetRuleByName) s.studioPresetRuleByName = {};
     if (!s.npcFolderCollapsed || typeof s.npcFolderCollapsed !== 'object' || Array.isArray(s.npcFolderCollapsed)) s.npcFolderCollapsed = {};
     if (typeof s.npcUnfiledCollapsed !== 'boolean') s.npcUnfiledCollapsed = false;
     if (!Array.isArray(s.fullPresets)) s.fullPresets = [];
@@ -4282,6 +4436,10 @@ const FULL_PRESET_EXCLUDED_KEYS = new Set([
     'apiPresets', 'fullPresets', 'activeFullPresetId', 'collapsedSections',
     'settingsUiState', 'wardrobeSort', 'wardrobeDockCollapsed', 'wardrobeTagsVisible', 'promptAppearanceOpen',
     'recentModels', 'promptGenModelTemperatures',
+    // Image Studio UI preferences & per-user templates/rules
+    'studioButtonVisible', 'studioShowMetaBadge', 'studioConfirmDelete',
+    'studioCustomTemplates', 'studioRewriteContext', 'studioRewriteBackend',
+    'studioRewriteModel', 'studioPresetRuleByName',
 ]);
 
 function getFullPresetKeys() {
@@ -4450,6 +4608,13 @@ const FAQ_HINTS = Object.freeze({
         '#iig_image_display_mode': 'Инлайн: картинка между абзацами. Внешние блоки: картинки внутри HTML-артефактов.',
         '#iig_inject_image_mode': 'Если prompt.md уже в пресете — выключите, чтобы не дублировать инструкцию.',
         '#iig_image_mode_depth': 'На сколько сообщений от конца чата вставлять инструкцию (0 = после последнего).',
+    },
+    studio: {
+        _section: 'Студия картинок: ручная генерация, переделка идеи через модель чата или свой API, референсы, пакеты и правка готовых изображений.',
+        '#iig_studio_button_visible': 'Показывать кнопку палитры для быстрого открытия Студии в панели ввода чата.',
+        '#iig_studio_show_meta_badge': 'Показывать на карточках Студии бейдж модели, качества и формата.',
+        '#iig_studio_confirm_delete': 'Спрашивать подтверждение перед удалением картинок и файлов Студии.',
+        '#iig_open_studio_btn': 'Открыть окно Студии прямо сейчас.',
     },
     api: {
         '#iig_api_type': 'OpenAI-совместимые, Gemini (через nano-banana), Naistera, NovelAI.',
@@ -4628,6 +4793,7 @@ const SETTINGS_TABS = Object.freeze([
     { id: 'main', label: 'Основное', icon: 'fa-sliders', subs: [
         { id: 'api', label: 'API', icon: 'fa-plug', sections: ['api'] },
         { id: 'display', label: 'Отображение', icon: 'fa-image', sections: ['display_mode'] },
+        { id: 'studio', label: 'Студия', icon: 'fa-palette', sections: ['studio'] },
         { id: 'errors', label: 'Повторы и логи', icon: 'fa-gear', sections: ['errors'] },
     ] },
     { id: 'people', label: 'Персонажи', icon: 'fa-users', subs: [
@@ -6032,15 +6198,24 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
     }
 
     const ratio = String(options.aspectRatio || '');
-    const [width, height] = resolveNovelAIDimensions(settings, ratio);
+    const [resolvedW, resolvedH] = resolveNovelAIDimensions(settings, ratio);
+    const optW = Number(options.width);
+    const optH = Number(options.height);
+    const width = Number.isInteger(optW) && optW >= 64 && optW <= 2048 ? optW : resolvedW;
+    const height = Number.isInteger(optH) && optH >= 64 && optH <= 2048 ? optH : resolvedH;
     const isMedium = isNovelAIMediumModel(settings.novelaiModel);
     const v4Plus = isNovelAIV4OrNewer(settings.novelaiModel);
-    const effectiveSteps = isMedium ? 14 : Number(settings.novelaiSteps);
+    const rawSteps = options.steps != null && options.steps !== '' ? Number(options.steps) : Number(settings.novelaiSteps);
+    const effectiveSteps = isMedium ? 14 : (Number.isFinite(rawSteps) && rawSteps >= 1 ? Math.round(rawSteps) : Number(settings.novelaiSteps));
     const effectiveSampler = isMedium ? 'k_euler_ancestral' : settings.novelaiSampler;
     const rawRescale = Number(settings.novelaiCfgRescale);
     const effectiveCfgRescale = isMedium ? 0 : (Number.isFinite(rawRescale) ? Math.min(1, Math.max(0, rawRescale)) : 0);
     const effectiveSm = v4Plus ? false : !!settings.novelaiSm;
     const effectiveSmDyn = v4Plus ? false : !!settings.novelaiSmDyn;
+    const rawScale = options.scale != null && options.scale !== '' ? Number(options.scale) : Number(settings.novelaiScale);
+    const effectiveScale = Number.isFinite(rawScale) ? rawScale : Number(settings.novelaiScale);
+    const rawSeed = options.seed != null && options.seed !== '' ? Number(options.seed) : Number(settings.novelaiSeed);
+    const effectiveSeed = Number.isFinite(rawSeed) ? Math.trunc(rawSeed) : Number(settings.novelaiSeed);
     const negativeSource = (options.negativePrompt == null
         ? (typeof getActiveNegativePrompt === 'function'
             ? getActiveNegativePrompt(settings)
@@ -6055,11 +6230,11 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
         width,
         height,
         steps: effectiveSteps,
-        scale: Number(settings.novelaiScale),
+        scale: effectiveScale,
         cfg_rescale: effectiveCfgRescale,
         sampler: effectiveSampler,
         scheduler: settings.novelaiScheduler,
-        seed: Number(settings.novelaiSeed),
+        seed: effectiveSeed,
         sm: effectiveSm,
         sm_dyn: effectiveSmDyn,
         decrisper: settings.novelaiDecrisper,
@@ -6120,79 +6295,138 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
 
 async function generateImageOpenAI(prompt, style, refData, options = {}) {
     const settings = getSettings();
-    const url = buildOpenAIUrl(settings.endpoint, 'images/generations');
-
-    const { imageRefs = [], textOnlyClothing = [], textDirectives = [] } = refData;
-
-    // Build enhanced prompt
-    const promptParts = [];
-
-    if (style) promptParts.push(`[Style: ${style}]`);
-        for (const directive of textDirectives) {
-        promptParts.push(directive);
-    }
-
-
-    // Text-only clothing instructions
-    for (const c of textOnlyClothing) {
-        promptParts.push(`[CLOTHING: ${c.charName} is wearing: ${c.description}]`);
-    }
-
-    // Clothing from imageRefs that are clothing type
-    for (const ref of imageRefs) {
-        if (ref.type === 'clothing' && ref.description) {
-            promptParts.push(`[CLOTHING for ${ref.name}: ${ref.description}]`);
-        }
-    }
-
-    promptParts.push(prompt);
-
-    const fullPrompt = promptParts.join('\n\n');
-
-    let size = settings.size;
-    if (options.aspectRatio) {
-        // Map any "W:H" ratio to the closest size supported by the Images API
-        const [w, h] = String(options.aspectRatio).split(':').map(Number);
-        if (w > 0 && h > 0) {
-            if (w > h) size = '1536x1024';
-            else if (w < h) size = '1024x1536';
-            else size = '1024x1024';
-        }
-    }
-
-    const body = {
-        model: settings.model,
-        prompt: fullPrompt,
-        n: 1,
-        response_format: 'b64_json'
-    };
+    const model = String(settings.model || '').trim();
+    const isGptImage = isGptImageModel(model);
+    const isDallE = isDallEModel(model);
+    const foldNegativeIntoPrompt = isGptImage || isDallE;
+    const { imageRefs = [] } = refData || {};
+    const canSendImageRefs = imageRefs.length > 0 && !isDallE;
 
     const galleryNegative = options.negativePrompt == null
         ? (typeof getActiveNegativePrompt === 'function'
             ? getActiveNegativePrompt(settings)
             : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
         : String(options.negativePrompt || '').trim();
-    if (galleryNegative) body.negative_prompt = galleryNegative;
 
-    if (size && size !== 'auto' && size !== RANDOM_ASPECT_RATIO) body.size = size;
-    // Nano Banana / Gemini through an images/generations router ignores `size` and draws 1:1 — give it the ratio too.
-    // Not for GPT Image / DALL·E: OpenAI rejects unknown fields.
-    if (options.aspectRatio && isGeminiModel(settings.model || '')) body.aspect_ratio = options.aspectRatio;
+    const size = resolveOpenAISize(model, options.aspectRatio, settings.size);
+    const quality = resolveOpenAIQuality(model, options.quality ?? settings.quality);
 
-    // Send reference images via body.image (gpt-image-1 compatible)
-    if (imageRefs.length === 1) {
-        body.image = `data:${imageRefs[0].mimeType};base64,${imageRefs[0].data}`;
-    } else if (imageRefs.length > 1) {
-        body.image = imageRefs.map(ref => `data:${ref.mimeType};base64,${ref.data}`);
+    const buildJsonBody = (withImages) => {
+        const fullPrompt = buildOpenAIPrompt(prompt, style, refData, galleryNegative, {
+            withImages,
+            foldNegativeIntoPrompt,
+        });
+        const body = {
+            model,
+            prompt: fullPrompt,
+            n: 1,
+        };
+        // OpenAI rejects `response_format` with HTTP 400 on gpt-image-1* (GPT Image always returns b64_json by default).
+        if (!isGptImage) body.response_format = 'b64_json';
+        // OpenAI rejects `negative_prompt` on GPT Image / DALL·E; negative is folded into `fullPrompt` instead.
+        if (!foldNegativeIntoPrompt && galleryNegative) body.negative_prompt = galleryNegative;
+        if (size && size !== 'auto' && size !== RANDOM_ASPECT_RATIO) body.size = size;
+        if (quality) body.quality = quality;
+        // Nano Banana / Gemini through an images/generations router ignores `size` and draws 1:1 — give it the ratio too.
+        // Not for GPT Image / DALL·E: OpenAI rejects unknown fields.
+        if (options.aspectRatio && isGeminiModel(settings.model || '')) body.aspect_ratio = options.aspectRatio;
+        if (withImages && imageRefs.length === 1) {
+            body.image = `data:${imageRefs[0].mimeType || 'image/png'};base64,${imageRefs[0].data}`;
+        } else if (withImages && imageRefs.length > 1) {
+            body.image = imageRefs.map(ref => `data:${ref.mimeType || 'image/png'};base64,${ref.data}`);
+        }
+        return body;
+    };
+
+    const parseResponse = async (response) => {
+        const result = await response.json();
+        const extracted = extractOpenAIImageResult(result);
+        if (!extracted) throw new Error('No image data in response');
+        return extracted;
+    };
+
+    // Official OpenAI GPT Image accepts reference / edit images only via POST /v1/images/edits as multipart/form-data.
+    // If a third-party proxy rejects /images/edits (400/404/405/415/422), gracefully fall back to JSON /images/generations
+    // (first with `image`, then text-only if that is also rejected).
+    if (isGptImage && canSendImageRefs) {
+        const editsUrl = buildOpenAIUrl(settings.endpoint, 'images/edits');
+        const editsPrompt = buildOpenAIPrompt(prompt, style, refData, galleryNegative, {
+            withImages: true,
+            foldNegativeIntoPrompt: true,
+        });
+        const formData = new FormData();
+        formData.append('model', model);
+        formData.append('prompt', editsPrompt);
+        formData.append('n', '1');
+        if (size && size !== 'auto' && size !== RANDOM_ASPECT_RATIO) formData.append('size', size);
+        if (quality) formData.append('quality', quality);
+        const imageField = imageRefs.length > 1 ? 'image[]' : 'image';
+        imageRefs.forEach((ref, index) => {
+            const mimeType = ref.mimeType || 'image/png';
+            const ext = imageMimeExtension(mimeType);
+            formData.append(imageField, base64ToImageBlob(ref.data, mimeType), `ref_${index + 1}.${ext}`);
+        });
+
+        iigLog('INFO', `OpenAI GPT Image Edits Request: model=${model}, size=${size || 'auto'}, quality=${quality || 'default'}, refs=${imageRefs.length}, prompt=${editsPrompt.length} chars`);
+
+        const editsResponse = await fetch(editsUrl, {
+            method: 'POST',
+            headers: buildAuthHeaders(settings.apiKey),
+            body: formData,
+            signal: options.signal,
+        });
+        if (editsResponse.ok) return await parseResponse(editsResponse);
+
+        const editsText = await editsResponse.text().catch(() => '');
+        const canFallbackFromEdits = [400, 404, 405, 415, 422].includes(editsResponse.status) && !isNonRetryableOpenAIRefusal(editsText);
+        if (!canFallbackFromEdits) {
+            throw new Error(`API Error (${editsResponse.status}): ${editsText}`);
+        }
+
+        iigLog('WARN', `OpenAI images/edits returned ${editsResponse.status}, falling back to JSON images/generations: ${editsText.slice(0, 200)}`);
+
+        const genUrl = buildOpenAIUrl(settings.endpoint, 'images/generations');
+        const jsonWithRefsBody = buildJsonBody(true);
+        const genWithRefsResponse = await fetch(genUrl, {
+            method: 'POST',
+            headers: buildAuthHeaders(settings.apiKey, { 'Content-Type': 'application/json' }),
+            body: JSON.stringify(jsonWithRefsBody),
+            signal: options.signal,
+        });
+        if (genWithRefsResponse.ok) return await parseResponse(genWithRefsResponse);
+
+        const genWithRefsText = await genWithRefsResponse.text().catch(() => '');
+        const canFallbackToTextOnly = [400, 404, 405, 415, 422].includes(genWithRefsResponse.status) && !isNonRetryableOpenAIRefusal(genWithRefsText);
+        if (!canFallbackToTextOnly) {
+            throw new Error(`API Error (${genWithRefsResponse.status}): ${genWithRefsText}`);
+        }
+
+        iigLog('WARN', `OpenAI images/generations with image returned ${genWithRefsResponse.status}, retrying text-only: ${genWithRefsText.slice(0, 200)}`);
+
+        const textOnlyBody = buildJsonBody(false);
+        const textOnlyResponse = await fetch(genUrl, {
+            method: 'POST',
+            headers: buildAuthHeaders(settings.apiKey, { 'Content-Type': 'application/json' }),
+            body: JSON.stringify(textOnlyBody),
+            signal: options.signal,
+        });
+        if (!textOnlyResponse.ok) {
+            const textOnlyErr = await textOnlyResponse.text().catch(() => '');
+            throw new Error(`API Error (${textOnlyResponse.status}): ${textOnlyErr}`);
+        }
+        return await parseResponse(textOnlyResponse);
     }
 
-    iigLog('INFO', `OpenAI Request: model=${body.model}, size=${body.size || 'auto'}, refs=${imageRefs.length}, prompt=${fullPrompt.length} chars`);
+    const url = buildOpenAIUrl(settings.endpoint, 'images/generations');
+    const body = buildJsonBody(canSendImageRefs);
+
+    iigLog('INFO', `OpenAI Request: model=${body.model}, size=${body.size || 'auto'}, quality=${body.quality || 'default'}, refs=${canSendImageRefs ? imageRefs.length : 0}, prompt=${body.prompt.length} chars`);
 
     const response = await fetch(url, {
         method: 'POST',
         headers: buildAuthHeaders(settings.apiKey, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(body),
-        signal: options.signal
+        signal: options.signal,
     });
 
     if (!response.ok) {
@@ -6200,30 +6434,65 @@ async function generateImageOpenAI(prompt, style, refData, options = {}) {
         throw new Error(`API Error (${response.status}): ${text}`);
     }
 
-    const result = await response.json();
-    const dataList = result.data || result.images || [];
+    return await parseResponse(response);
+}
 
-    if (dataList.length === 0) {
-        if (result.url) return result.url;
-        if (result.image) return result.image.startsWith('data:') ? result.image : `data:image/png;base64,${result.image}`;
-        if (result.b64_json) return `data:image/png;base64,${result.b64_json}`;
-        throw new Error('No image data in response');
+function buildOpenAIPrompt(prompt, style, refData, negative, { withImages = false, foldNegativeIntoPrompt = false } = {}) {
+    const { imageRefs = [], textOnlyClothing = [], textDirectives = [] } = refData || {};
+    const promptParts = [];
+
+    if (style) promptParts.push(`[Style: ${style}]`);
+    for (const directive of textDirectives) {
+        promptParts.push(directive);
     }
 
-    const imageObj = dataList[0];
-    const b64Data = imageObj.b64_json || imageObj.b64 || imageObj.base64 || imageObj.image;
-    const urlData = imageObj.url || imageObj.uri;
-
-    if (b64Data) {
-        if (b64Data.startsWith('data:')) return b64Data;
-        let mimeType = 'image/png';
-        if (b64Data.startsWith('/9j/')) mimeType = 'image/jpeg';
-        else if (b64Data.startsWith('UklGR')) mimeType = 'image/webp';
-        return `data:${mimeType};base64,${b64Data}`;
+    for (const c of textOnlyClothing) {
+        promptParts.push(`[CLOTHING: ${c.charName} is wearing: ${c.description}]`);
     }
 
-    if (urlData) return urlData;
-    throw new Error('Unexpected image response format');
+    if (withImages && imageRefs.length && typeof buildReferenceLegend === 'function') {
+        promptParts.push(buildReferenceLegend(imageRefs));
+    } else {
+        for (const ref of imageRefs) {
+            if (ref.type === 'clothing' && ref.description) {
+                promptParts.push(`[CLOTHING for ${ref.name}: ${ref.description}]`);
+            }
+        }
+    }
+
+    promptParts.push(prompt);
+    if (foldNegativeIntoPrompt && negative) {
+        promptParts.push(`Avoid: ${negative}`);
+    }
+
+    return promptParts.join('\n\n');
+}
+
+function extractOpenAIImageResult(result) {
+    const dataList = result?.data || result?.images || [];
+    if (dataList.length > 0) {
+        const imageObj = dataList[0] || {};
+        const b64Data = imageObj.b64_json || imageObj.b64 || imageObj.base64 || imageObj.image;
+        const urlData = imageObj.url || imageObj.uri;
+
+        if (b64Data) {
+            if (b64Data.startsWith('data:')) return b64Data;
+            let mimeType = 'image/png';
+            if (b64Data.startsWith('/9j/')) mimeType = 'image/jpeg';
+            else if (b64Data.startsWith('UklGR')) mimeType = 'image/webp';
+            return `data:${mimeType};base64,${b64Data}`;
+        }
+        if (urlData) return urlData;
+    }
+
+    if (result?.url) return result.url;
+    if (result?.image) return result.image.startsWith('data:') ? result.image : `data:image/png;base64,${result.image}`;
+    if (result?.b64_json) return `data:image/png;base64,${result.b64_json}`;
+    if (typeof parseImageFromApiResponse === 'function') {
+        const parsed = parseImageFromApiResponse(result);
+        if (parsed) return parsed;
+    }
+    return null;
 }
 
 function normalizeReturnedImage(value) {
@@ -6233,7 +6502,7 @@ function normalizeReturnedImage(value) {
     if (!clean) return null;
     if (clean.startsWith('data:image/')) return clean;
     if (/^https?:\/\//i.test(clean)) return clean;
-    if (/^[A-Za-z0-9+/=\r\n]+$/.test(clean) && clean.length > 100) {
+    if (/^[A-Za-z0-9+/=\r\n]+$/.test(clean) && (clean.length > 100 || /^(?:iVBORw0KGgo|\/9j\/|UklGR)/.test(clean))) {
         const compact = clean.replace(/\s+/g, '');
         let mimeType = 'image/png';
         if (compact.startsWith('/9j/')) mimeType = 'image/jpeg';
@@ -6272,6 +6541,12 @@ function parseImageFromApiResponse(result) {
     push(result?.b64_json);
     for (const item of (result?.data || [])) push(item);
     for (const item of (result?.images || [])) push(item);
+    if (Array.isArray(result?.output)) {
+        for (const item of result.output) {
+            push(item);
+            if (item?.result) push(item.result);
+        }
+    }
 
     for (const choice of (result?.choices || [])) {
         const message = choice?.message || choice?.delta || {};
@@ -6307,9 +6582,14 @@ function buildReferenceLegend(imageRefs) {
         if (ref.type === 'face') return `Image ${n} = FACE of "${ref.name}": keep this person's face and identity exactly (not the pose, expression, framing or art style of the picture).`;
         if (ref.type === 'clothing') return `Image ${n} = OUTFIT of "${ref.name}"${ref.outfitName ? ` ("${ref.outfitName}")` : ''}: copy only the clothing, not the face, body or pose.${ref.description ? ` ${ref.description}` : ''}`;
         if (ref.type === 'hairstyle') return `Image ${n} = HAIRSTYLE of "${ref.name}": copy only the hair, not the face.`;
-        return `Image ${n} = reference for "${ref.name}".`;
+        if (ref.type === 'edit') return `Image ${n} = SOURCE IMAGE TO EDIT${ref.name ? ` ("${ref.name}")` : ''}: preserve the composition, subject identity, and details unless the prompt asks to change them.${ref.description ? ` ${ref.description}` : ''}`;
+        return `Image ${n} = reference for "${ref.name || 'scene'}".${ref.description ? ` ${ref.description}` : ''}`;
     });
-    return `[REFERENCE IMAGES, in the order they are attached]\n${lines.join('\n')}\nUse each reference only for its own named person. Draw only the people the scene mentions.`;
+    const hasCharacterRefs = imageRefs.some(ref => ref.type === 'face' || ref.type === 'clothing' || ref.type === 'hairstyle');
+    const footer = hasCharacterRefs
+        ? 'Use each reference only for its own named person. Draw only the people the scene mentions.'
+        : 'Follow the prompt instructions carefully while staying faithful to the attached reference image(s).';
+    return `[REFERENCE IMAGES, in the order they are attached]\n${lines.join('\n')}\n${footer}`;
 }
 
 /**
@@ -6446,19 +6726,32 @@ function closeRouterModelId(model) {
     const id = String(model || '').trim();
     if (!id || id.includes('/')) return id;
     if (/^(gemini|imagen|nano-banana)/i.test(id)) return `google/${id}`;
-    if (/^(gpt-image|dall-e)/i.test(id)) return `openai/${id}`;
+    if (/^(gpt-image|chatgpt-image|dall-e)/i.test(id)) return `openai/${id}`;
     return id;
 }
 
-/** "W:H" → a "WxH" size with the same proportions (CloseRouter reads only the proportions from it). */
-function closeRouterSizeFor(aspectRatio, fallbackSize) {
+/** "W:H" → a "WxH" size with the same proportions (CloseRouter reads only the proportions from it; GPT Image uses its 3 fixed sizes). */
+function closeRouterSizeFor(aspectRatio, fallbackSize, model = '') {
+    const isGpt = typeof isGptImageModel === 'function'
+        ? isGptImageModel(model)
+        : /(?:^|[/:_-])(?:gpt-image|chatgpt-image)(?:$|[-_./:\d])/i.test(String(model || '').trim());
     const [w, h] = String(aspectRatio || '').split(':').map(Number);
     if (w > 0 && h > 0) {
+        if (isGpt) {
+            if (w > h) return '1536x1024';
+            if (w < h) return '1024x1536';
+            return '1024x1024';
+        }
         const long = 1024;
         const short = Math.max(64, Math.round((long * Math.min(w, h) / Math.max(w, h)) / 8) * 8);
         return w >= h ? `${long}x${short}` : `${short}x${long}`;
     }
     const size = String(fallbackSize || '');
+    if (isGpt) {
+        if (size === '1792x1024') return '1536x1024';
+        if (size === '1024x1792') return '1024x1536';
+        return ['1024x1024', '1536x1024', '1024x1536'].includes(size) ? size : null;
+    }
     return /^\d+x\d+$/.test(size) ? size : null;
 }
 
@@ -6562,7 +6855,7 @@ async function generateImageCloseRouter(prompt, style, refData, options = {}) {
         n: 1,
         response_format: 'b64_json',
     };
-    const size = closeRouterSizeFor(aspectRatio, settings.size);
+    const size = closeRouterSizeFor(aspectRatio, settings.size, model);
     if (size) body.size = size;
     // Gemini Pro / Flash: 1K, 2K, 4K. flash-lite takes only 1K, which is its default anyway.
     if (isGeminiModel(model) && !/lite-image/i.test(model) && /^[124]K$/.test(String(resolution || ''))) body.input = { resolution };
@@ -6584,6 +6877,13 @@ async function generateImageCloseRouter(prompt, style, refData, options = {}) {
         if (response.status === 400 && body.input && /resolution/i.test(text)) {
             iigLog('WARN', `CloseRouter: ${model} refused resolution ${body.input.resolution}, retrying without it`);
             delete body.input;
+            response = await post();
+            if (!response.ok) text = await response.text();
+        }
+        // Some upstream models (e.g. openai/gpt-image-*) reject `response_format`: retry cleanly without it.
+        if (!response.ok && response.status === 400 && body.response_format && /response_format/i.test(text)) {
+            iigLog('WARN', `CloseRouter: ${model} refused response_format, retrying without it`);
+            delete body.response_format;
             response = await post();
             if (!response.ok) text = await response.text();
         }
@@ -6930,18 +7230,40 @@ async function generateImageWithRetry(prompt, style, onStatusUpdate, options = {
             if (isCloseRouterEndpoint(settings.endpoint) && ['openai', 'openai-chat', 'gemini'].includes(settings.apiType)) {
                 return await generateImageCloseRouter(prompt, style, refData, genOptions);
             }
+            const isGptImage = isGptImageModel(settings.model);
+            const isOfficialOpenAI = /^https?:\/\/api\.openai\.com(?:\/|$)/i.test(String(settings.endpoint || '').trim());
             const useChatApi = settings.apiType === 'openai-chat' ||
-                (isRouterApi && (settings.apiType === 'openai' || settings.apiType === 'gemini'));
+                (isRouterApi && (settings.apiType === 'gemini' || (settings.apiType === 'openai' && !isGptImage)));
 
             if (useGeminiApi) {
                 return await generateImageGemini(prompt, style, refData, genOptions);
             }
 
             if (useChatApi) {
-                return await generateImageOpenAIChat(prompt, style, refData, genOptions);
+                try {
+                    return await generateImageOpenAIChat(prompt, style, refData, genOptions);
+                } catch (chatErr) {
+                    if (isGptImage && isEndpointFallbackError(chatErr)) {
+                        iigLog('WARN', `GPT Image /chat/completions fallback to /images API: ${chatErr.message}`);
+                        return await generateImageOpenAI(prompt, style, refData, genOptions);
+                    }
+                    throw chatErr;
+                }
             }
 
-            return await generateImageOpenAI(prompt, style, refData, genOptions);
+            try {
+                return await generateImageOpenAI(prompt, style, refData, genOptions);
+            } catch (imagesErr) {
+                const allowChatFallback = isGptImage && !isOfficialOpenAI && isEndpointFallbackError(
+                    imagesErr,
+                    isRouterApi ? [400, 404, 405, 422] : [404, 405],
+                );
+                if (allowChatFallback) {
+                    iigLog('WARN', `GPT Image /images API fallback to /chat/completions: ${imagesErr.message}`);
+                    return await generateImageOpenAIChat(prompt, style, refData, genOptions);
+                }
+                throw imagesErr;
+            }
         } catch (error) {
             lastError = error;
             if (error.name === 'AbortError') {
@@ -7861,8 +8183,10 @@ function openImageViewer(src, caption = '') {
     viewer.setAttribute('role', 'dialog');
     viewer.setAttribute('aria-modal', 'true');
     viewer.setAttribute('aria-label', 'Просмотр картинки');
+    const canOpenInStudio = Boolean(studioController && providerSupportsImageRefs(getSettings()));
     viewer.innerHTML = `
         <div class="iig-viewer-bar">
+            ${canOpenInStudio ? '<button type="button" class="iig-viewer-btn iig-viewer-studio" title="Открыть в Студии для правки"><i class="fa-solid fa-palette" aria-hidden="true"></i><span>Открыть в Студии</span></button>' : ''}
             <button type="button" class="iig-viewer-btn iig-viewer-download"><i class="fa-solid fa-download" aria-hidden="true"></i><span>Скачать</span></button>
             <button type="button" class="iig-viewer-btn iig-viewer-close" aria-label="Закрыть"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
@@ -7880,6 +8204,10 @@ function openImageViewer(src, caption = '') {
     });
     viewer.querySelector('.iig-viewer-close').addEventListener('click', close);
     viewer.querySelector('.iig-viewer-download').addEventListener('click', () => downloadGeneratedImage(src));
+    viewer.querySelector('.iig-viewer-studio')?.addEventListener('click', () => {
+        close();
+        studioController?.openWithImageForEdit?.(src, { idea: caption || '' });
+    });
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(viewer);
     viewer.querySelector('.iig-viewer-close').focus();
@@ -10501,6 +10829,35 @@ function createSettingsUI(replaceTarget = null) {
                         </div>
                     </div>
 
+                    <!-- ======= SECTION: Image Studio ======= -->
+                    <div class="iig-collapsible" data-section-id="studio">
+                        <div class="iig-collapsible-header">
+                            <i class="fa-solid fa-chevron-down iig-collapse-icon"></i>
+                            <span>🎨 Студия картинок</span>
+                        </div>
+                        <div class="iig-collapsible-content">
+                            <div class="flex-row" style="margin-bottom:8px;">
+                                <button type="button" class="menu_button" id="iig_open_studio_btn" style="width:auto;padding:6px 14px;gap:6px;">
+                                    <i class="fa-solid fa-palette" aria-hidden="true"></i>
+                                    <span>Открыть студию</span>
+                                </button>
+                            </div>
+                            <label class="checkbox_label">
+                                <input type="checkbox" id="iig_studio_button_visible" ${settings.studioButtonVisible !== false ? 'checked' : ''}>
+                                <span>Показывать кнопку Студии в панели чата</span>
+                            </label>
+                            <label class="checkbox_label">
+                                <input type="checkbox" id="iig_studio_show_meta_badge" ${settings.studioShowMetaBadge !== false ? 'checked' : ''}>
+                                <span>Показывать бейдж модели на карточках Студии</span>
+                            </label>
+                            <label class="checkbox_label">
+                                <input type="checkbox" id="iig_studio_confirm_delete" ${settings.studioConfirmDelete !== false ? 'checked' : ''}>
+                                <span>Подтверждать удаление картинок в Студии</span>
+                            </label>
+                            <p class="hint">Студия работает с текущим провайдером (OpenAI GPT Image, Gemini, CloseRouter, Naistera, NovelAI), общим гардеробом и профилями персонажей.</p>
+                        </div>
+                    </div>
+
                     <!-- ======= SECTION: API ======= -->
                     <div class="iig-collapsible" data-section-id="api">
                         <div class="iig-collapsible-header">
@@ -10709,6 +11066,8 @@ function createSettingsUI(replaceTarget = null) {
                                         <option value="1024x1024" ${settings.size === '1024x1024' ? 'selected' : ''}>1024×1024</option>
                                         <option value="1536x1024" ${settings.size === '1536x1024' ? 'selected' : ''}>1536×1024 (широко)</option>
                                         <option value="1024x1536" ${settings.size === '1024x1536' ? 'selected' : ''}>1024×1536 (высоко)</option>
+                                        <option value="1792x1024" ${settings.size === '1792x1024' ? 'selected' : ''}>1792×1024 (DALL·E 3 широко)</option>
+                                        <option value="1024x1792" ${settings.size === '1024x1792' ? 'selected' : ''}>1024×1792 (DALL·E 3 высоко)</option>
                                         <option value="auto" ${settings.size === 'auto' ? 'selected' : ''}>auto</option>
                                         <option value="random" ${settings.size === 'random' ? 'selected' : ''}>🎲 Случайный (широко / высоко / квадрат)</option>
                                     </select>
@@ -10716,9 +11075,12 @@ function createSettingsUI(replaceTarget = null) {
                                 <div class="iig-api-field ${settings.apiType === 'openai' ? '' : 'hidden'}" id="iig_quality_row">
                                     <label for="iig_quality">Качество (OpenAI)</label>
                                     <select id="iig_quality">
-                                        <option value="standard" ${settings.quality === 'standard' ? 'selected' : ''}>standard</option>
-                                        <option value="hd" ${settings.quality === 'hd' ? 'selected' : ''}>hd</option>
-                                        <option value="low" ${settings.quality === 'low' ? 'selected' : ''}>low</option>
+                                        <option value="auto" ${settings.quality === 'auto' ? 'selected' : ''}>auto</option>
+                                        <option value="low" ${settings.quality === 'low' ? 'selected' : ''}>low (GPT Image)</option>
+                                        <option value="medium" ${settings.quality === 'medium' ? 'selected' : ''}>medium (GPT Image)</option>
+                                        <option value="high" ${settings.quality === 'high' ? 'selected' : ''}>high (GPT Image)</option>
+                                        <option value="standard" ${settings.quality === 'standard' ? 'selected' : ''}>standard (DALL·E 3 / → medium)</option>
+                                        <option value="hd" ${settings.quality === 'hd' ? 'selected' : ''}>hd (DALL·E 3 / → high)</option>
                                     </select>
                                 </div>
                             </div>
@@ -11304,7 +11666,31 @@ function bindSettingsEvents() {
         if (['novelai', 'novelai-direct'].includes(type)) syncNovelAIControlsUI();
     };
 
-    document.getElementById('iig_enabled')?.addEventListener('change', (e) => { settings.enabled = e.target.checked; saveSettings(); updateImageModeInjection(); });
+    document.getElementById('iig_enabled')?.addEventListener('change', (e) => {
+        settings.enabled = e.target.checked;
+        saveSettings();
+        updateImageModeInjection();
+        updateStudioBarButtonVisibility();
+    });
+
+    // Studio settings
+    document.getElementById('iig_open_studio_btn')?.addEventListener('click', () => {
+        studioController?.open();
+    });
+    document.getElementById('iig_studio_button_visible')?.addEventListener('change', (e) => {
+        settings.studioButtonVisible = e.target.checked;
+        saveSettings();
+        updateStudioBarButtonVisibility();
+    });
+    document.getElementById('iig_studio_show_meta_badge')?.addEventListener('change', (e) => {
+        settings.studioShowMetaBadge = e.target.checked;
+        saveSettings();
+        studioController?.refresh();
+    });
+    document.getElementById('iig_studio_confirm_delete')?.addEventListener('change', (e) => {
+        settings.studioConfirmDelete = e.target.checked;
+        saveSettings();
+    });
 
     // Image display mode
     document.getElementById('iig_npc_desc_format')?.addEventListener('change', (e) => {
@@ -13642,11 +14028,863 @@ async function refreshExtensionStylesheet() {
     }
 }
 
+// ============================================================
+// IMAGE STUDIO WIRING
+// ============================================================
+
+function createStudioBarButton() {
+    if (iigStudioBtn && iigStudioBtn.isConnected) {
+        updateStudioBarButtonVisibility();
+        return;
+    }
+    const existing = document.getElementById('iig-studio-btn');
+    if (existing) existing.remove();
+
+    const leftSendForm = document.getElementById('leftSendForm');
+    const btn = document.createElement('div');
+    btn.id = 'iig-studio-btn';
+    btn.title = 'Студия картинок';
+    btn.setAttribute('role', 'button');
+    btn.setAttribute('tabindex', '0');
+    btn.setAttribute('aria-label', 'Студия картинок');
+    btn.addEventListener('click', () => studioController?.toggle());
+    btn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            studioController?.toggle();
+        }
+    });
+
+    if (leftSendForm) {
+        btn.className = 'fa-solid fa-palette interactable';
+        const wardrobeBtn = document.getElementById('iig-wardrobe-btn');
+        if (wardrobeBtn && wardrobeBtn.parentNode === leftSendForm) {
+            leftSendForm.insertBefore(btn, wardrobeBtn.nextSibling);
+        } else {
+            leftSendForm.appendChild(btn);
+        }
+        iigLog('INFO', 'Studio button added to input bar');
+    } else {
+        btn.className = 'iig-studio-float-btn';
+        btn.innerHTML = '<i class="fa-solid fa-palette"></i>';
+        document.body.appendChild(btn);
+        iigLog('WARN', '#leftSendForm not found, using floating studio button');
+    }
+
+    iigStudioBtn = btn;
+    updateStudioBarButtonVisibility();
+}
+
+function updateStudioBarButtonVisibility() {
+    const btn = iigStudioBtn || document.getElementById('iig-studio-btn');
+    if (!btn) return;
+    const settings = getSettings();
+    const visible = Boolean(settings.enabled && settings.studioButtonVisible !== false);
+    btn.classList.toggle('hidden', !visible);
+    btn.style.display = visible ? '' : 'none';
+}
+
+function openExtensionApiSettingsPanel() {
+    try {
+        const extDrawer = document.getElementById('rm_extensions_block');
+        if (extDrawer && !extDrawer.classList.contains('openDrawer')) {
+            document.getElementById('extensions-settings-button')?.click();
+        }
+        const root = document.getElementById('iig_settings_root');
+        if (root) {
+            const content = root.querySelector('.inline-drawer-content');
+            const toggle = root.querySelector('.inline-drawer-toggle');
+            if (content && toggle && window.getComputedStyle(content).display === 'none') {
+                toggle.click();
+            }
+            const mainTab = root.querySelector('.iig-settings-tabs [data-id="main"]');
+            mainTab?.click();
+            const apiSub = root.querySelector('.iig-settings-subtabs [data-id="api"]');
+            apiSub?.click();
+            root.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+    } catch (error) {
+        iigLog('WARN', `Cannot open settings panel: ${error?.message || error}`);
+    }
+}
+
+function getStudioProviderAspectRatios(settings = getSettings()) {
+    const apiType = String(settings?.apiType || '');
+    if (apiType === 'naistera') return [...NAISTERA_ASPECT_RATIOS];
+    if (apiType === 'novelai' || apiType === 'novelai-direct') return [...NOVELAI_ASPECT_RATIOS];
+    if (apiType === 'openai' && (isGptImageModel(settings.model) || isDallEModel(settings.model))) {
+        return ['1:1', '3:2', '2:3', '16:9', '9:16', '4:3', '3:4'];
+    }
+    return [...VALID_ASPECT_RATIOS];
+}
+
+function getActiveStudioChatKey() {
+    const ctx = SillyTavern.getContext();
+    if (!ctx) return '';
+    if (ctx.chatId) return String(ctx.chatId);
+    if (ctx.groupId) return `group:${ctx.groupId}`;
+    const ch = ctx.characterId !== undefined ? ctx.characters?.[ctx.characterId] : null;
+    if (ch?.avatar) return `char:${ch.avatar}`;
+    if (ch?.name) return `char:${ch.name}`;
+    return '';
+}
+
+function buildStudioSubjects() {
+    const ctx = SillyTavern.getContext();
+    const settings = getSettings();
+    const characters = [];
+    const isGroup = Boolean(ctx.groupId);
+    let chatTitle = isGroup ? 'группа' : '';
+
+    if (isGroup && Array.isArray(ctx.groups)) {
+        const grp = ctx.groups.find(g => g.id === ctx.groupId);
+        if (grp?.name) chatTitle = `группа · ${grp.name}`;
+        const members = Array.isArray(grp?.members) ? grp.members : [];
+        for (const memberAvatar of members) {
+            const charObj = (ctx.characters || []).find(c => c.avatar === memberAvatar);
+            if (charObj) {
+                characters.push({
+                    id: `group:${charObj.avatar}`,
+                    key: charObj.avatar,
+                    name: charObj.name || 'Участник',
+                    kind: 'group',
+                });
+            }
+        }
+    } else if (ctx.characterId !== undefined && ctx.characters?.[ctx.characterId]) {
+        const ch = ctx.characters[ctx.characterId];
+        chatTitle = ch.name || 'Персонаж';
+        characters.push({
+            id: 'char',
+            key: ch.avatar || ch.name || 'char',
+            name: ch.name || 'Персонаж',
+            kind: 'char',
+        });
+
+        // RPG characters on current bot profile
+        migrateOldCharacterLibrary(settings);
+        const charProfile = getCharacterProfile('char', getCurrentCharacterLibraryKey(), settings, false);
+        if (charProfile?.rpgMode && Array.isArray(charProfile.rpgCharacters)) {
+            for (const rc of charProfile.rpgCharacters) {
+                if (!rc?.name) continue;
+                characters.push({
+                    id: `rpg:${rc.id}`,
+                    key: rc.id,
+                    name: rc.name,
+                    kind: 'rpg',
+                });
+            }
+        }
+    }
+
+    const personaName = getExtensionPersona(settings)?.name || ctx.name1 || 'Юзер';
+    characters.push({ id: 'user', key: 'user', name: personaName, kind: 'user' });
+
+    for (const npc of (settings.npcReferences || [])) {
+        if (!npc || npc.enabled === false || !npc.name) continue;
+        const npcKey = npc.id || npc.name;
+        characters.push({
+            id: `npc:${npcKey}`,
+            key: npcKey,
+            name: npc.name,
+            kind: 'npc',
+        });
+    }
+
+    return {
+        chatKey: getActiveStudioChatKey(),
+        chatTitle,
+        isGroup,
+        characters,
+        locations: [],
+    };
+}
+
+async function collectStudioSubjectRefs(selectedIds = [], { supportsImageRefs = true } = {}) {
+    const settings = getSettings();
+    const ctx = SillyTavern.getContext();
+    await ensureWardrobeImagesLoaded(settings);
+
+    const selected = new Set(Array.isArray(selectedIds) ? selectedIds : []);
+    const apiDescFormat = imageApiDescFormat(settings);
+    const wardrobeMode = settings.wardrobeSendMode || 'both';
+    const hairMode = settings.hairstyleSendMode || 'both';
+    const makeupMode = settings.makeupSendMode || 'both';
+    const accMode = settings.accessorySendMode || 'both';
+
+    let charFace = null;
+    let userFace = null;
+    const outfitRefs = [];
+    const npcRefs = [];
+    const outfitDescriptions = [];
+    const textOnlyClothing = [];
+    const textDirectives = [];
+    const personTags = [];
+    const people = [];
+    const warnings = [];
+
+    const collectTargetCosmetics = (target, name, libResult) => {
+        const mergedFlags = { hair: false, makeup: false };
+        const baseApp = String(libResult?.appearance || '').trim();
+        const hairItem = typeof getActiveHairstyleItem === 'function' ? getActiveHairstyleItem(target) : null;
+        const makeupItem = typeof getActiveMakeupItem === 'function' ? getActiveMakeupItem(target, settings) : null;
+        const hairDesc = hairItem && hairMode !== 'none' ? getItemDescription(hairItem, apiDescFormat) : '';
+        const makeupDesc = makeupItem && makeupMode !== 'none' ? getItemDescription(makeupItem, apiDescFormat) : '';
+
+        if (baseApp && (hairDesc || makeupDesc) && typeof applyAppearanceOverrides === 'function') {
+            const merged = applyAppearanceOverrides(baseApp, { hairstyle: hairDesc, makeup: makeupDesc, format: apiDescFormat });
+            if (hairDesc) mergedFlags.hair = true;
+            if (makeupDesc) mergedFlags.makeup = true;
+            for (const dir of (libResult?.descriptions || [])) {
+                textDirectives.push(dir.replace(baseApp, merged));
+            }
+        } else {
+            textDirectives.push(...(libResult?.descriptions || []));
+        }
+
+        const outfit = getActiveWardrobeItem(target);
+        if (outfit && wardrobeMode !== 'none') {
+            const desc = getItemDescription(outfit, apiDescFormat);
+            if (desc) outfitDescriptions.push(`${name}: ${desc}`);
+            if (supportsImageRefs && outfit.imageData && wardrobeMode === 'both') {
+                outfitRefs.push({
+                    data: outfit.imageData,
+                    mimeType: detectMimeType(outfit.imageData),
+                    name,
+                    outfitName: outfit.name,
+                    description: desc,
+                    type: 'clothing',
+                });
+            } else if (desc) {
+                textOnlyClothing.push({ charName: name, outfitName: outfit.name, description: desc });
+            }
+        }
+
+        if (hairItem && hairMode !== 'none') {
+            if (hairDesc) {
+                outfitDescriptions.push(`${name} (причёска): ${hairDesc}`);
+                personTags.push({ charName: name, description: hairDesc, kind: 'hairstyle' });
+                if (!mergedFlags.hair) textDirectives.push(`[HAIRSTYLE INSTRUCTION for "${name}"]: ${hairDesc}`);
+            }
+            if (supportsImageRefs && hairItem.imageData && hairMode === 'both') {
+                outfitRefs.push({
+                    data: hairItem.imageData,
+                    mimeType: detectMimeType(hairItem.imageData),
+                    name,
+                    outfitName: hairItem.name,
+                    description: `Hairstyle for ${name}: ${hairDesc || hairItem.name}`,
+                    type: 'hairstyle',
+                });
+            }
+        }
+
+        if (makeupItem && makeupMode !== 'none') {
+            if (makeupDesc) {
+                outfitDescriptions.push(`${name} (макияж): ${makeupDesc}`);
+                personTags.push({ charName: name, description: makeupDesc, kind: 'makeup' });
+                if (!mergedFlags.makeup) textDirectives.push(`[MAKEUP INSTRUCTION for "${name}"]: ${makeupDesc}`);
+            }
+            if (supportsImageRefs && makeupItem.imageData && makeupMode === 'both') {
+                outfitRefs.push({
+                    data: makeupItem.imageData,
+                    mimeType: detectMimeType(makeupItem.imageData),
+                    name,
+                    outfitName: makeupItem.name,
+                    description: `Makeup for ${name}: ${makeupDesc || makeupItem.name}`,
+                    type: 'makeup',
+                });
+            }
+        }
+
+        const accessories = typeof getActiveAccessoryItems === 'function' ? getActiveAccessoryItems(target, settings) : [];
+        if (accessories.length > 0 && accMode !== 'none') {
+            for (const acc of accessories) {
+                const accDesc = getItemDescription(acc, apiDescFormat);
+                if (accDesc) {
+                    outfitDescriptions.push(`${name} (аксессуар): ${accDesc}`);
+                    personTags.push({ charName: name, description: accDesc, kind: 'accessory' });
+                    textDirectives.push(`[ACCESSORY INSTRUCTION for "${name}"]: ${accDesc}`);
+                }
+                if (supportsImageRefs && acc.imageData && accMode === 'both') {
+                    outfitRefs.push({
+                        data: acc.imageData,
+                        mimeType: detectMimeType(acc.imageData),
+                        name,
+                        outfitName: acc.name,
+                        description: accDesc || acc.name,
+                        type: 'accessory',
+                    });
+                }
+            }
+        }
+    };
+
+    // 1. Main solo character
+    if (selected.has('char') && ctx.characterId !== undefined && ctx.characters?.[ctx.characterId]) {
+        const charName = ctx.characters[ctx.characterId].name || 'Character';
+        const charLib = await collectCharacterProfileReferences('char', settings);
+        collectTargetCosmetics('char', charName, charLib);
+        people.push({ name: charName, names: [charName, ...(charLib.names || [])], appearance: charLib.appearance || '' });
+        if (supportsImageRefs) {
+            if (charLib.refs.length > 0) {
+                charFace = charLib.refs[0];
+            } else {
+                const avatar = await getCharacterAvatarBase64();
+                if (avatar) {
+                    const resized = await resizeImageBase64(avatar, 768);
+                    charFace = { data: resized, mimeType: detectMimeType(resized), name: charName, type: 'face' };
+                }
+            }
+        }
+    }
+
+    // 2. Group chat members
+    for (const id of selected) {
+        if (!String(id).startsWith('group:')) continue;
+        const avatarFile = String(id).slice(6);
+        const charObj = (ctx.characters || []).find(c => c.avatar === avatarFile);
+        if (!charObj) continue;
+        const memberName = charObj.name || 'Character';
+        const profile = getCharacterProfile('char', getCharacterLibraryKey(charObj), settings, false);
+        const app = String(profile?.appearance || '').trim();
+        if (app) textDirectives.push(`[CHARACTER "${memberName}" APPEARANCE]: ${app}`);
+        people.push({ name: memberName, names: [memberName, ...splitNameList(profile?.aliases || '')], appearance: app });
+        if (supportsImageRefs) {
+            let faceRef = null;
+            if (profile?.avatarSource === 'custom' && profile.customAvatarData) {
+                faceRef = { data: profile.customAvatarData, mimeType: detectMimeType(profile.customAvatarData), name: memberName, description: app, type: 'face' };
+            } else if (charObj.avatar) {
+                try {
+                    const raw = await imageUrlToBase64(`/characters/${encodeURIComponent(charObj.avatar)}`);
+                    if (raw) {
+                        const resized = await resizeImageBase64(raw, 768);
+                        faceRef = { data: resized, mimeType: detectMimeType(resized), name: memberName, type: 'face' };
+                    }
+                } catch (_) { /* ignore missing group avatar */ }
+            }
+            if (faceRef) {
+                if (!charFace) charFace = faceRef;
+                else npcRefs.push(faceRef);
+            }
+        }
+    }
+
+    // 3. User persona
+    if (selected.has('user')) {
+        const userName = getExtensionPersona(settings)?.name || ctx.name1 || 'User';
+        const userLib = await collectCharacterProfileReferences('user', settings);
+        collectTargetCosmetics('user', userName, userLib);
+        people.push({ name: userName, names: [userName, ...(userLib.names || [])], appearance: userLib.appearance || '' });
+        if (supportsImageRefs) {
+            if (userLib.refs.length > 0) {
+                userFace = userLib.refs[0];
+            } else {
+                const avatar = await getUserAvatarBase64();
+                if (avatar) {
+                    const resized = await resizeImageBase64(avatar, 768);
+                    userFace = { data: resized, mimeType: detectMimeType(resized), name: userName, type: 'face' };
+                }
+            }
+        }
+    }
+
+    // 4. RPG characters
+    const selectedRpgIds = Array.from(selected).filter(id => String(id).startsWith('rpg:')).map(id => String(id).slice(4));
+    if (selectedRpgIds.length > 0) {
+        migrateOldCharacterLibrary(settings);
+        const charProfile = getCharacterProfile('char', getCurrentCharacterLibraryKey(), settings, false);
+        for (const rc of (charProfile?.rpgCharacters || [])) {
+            if (!selectedRpgIds.includes(rc.id)) continue;
+            if (rc.appearance) textDirectives.push(`[RPG CHARACTER "${rc.name}" APPEARANCE]: ${rc.appearance}`);
+            people.push({ name: rc.name, names: [rc.name], appearance: rc.appearance || '' });
+            if (supportsImageRefs && rc.avatarData) {
+                const faceRef = { data: rc.avatarData, mimeType: detectMimeType(rc.avatarData), name: rc.name, description: rc.appearance || '', type: 'face' };
+                if (!charFace) charFace = faceRef;
+                else npcRefs.push(faceRef);
+            }
+            const outfitId = settings.activeWardrobeRpg?.[rc.id];
+            const outfit = outfitId ? (settings.wardrobeItems || []).find(i => i.id === outfitId) : null;
+            if (outfit && wardrobeMode !== 'none') {
+                const desc = getItemDescription(outfit, apiDescFormat);
+                if (desc) outfitDescriptions.push(`${rc.name}: ${desc}`);
+                if (supportsImageRefs && outfit.imageData && wardrobeMode === 'both') {
+                    outfitRefs.push({ data: outfit.imageData, mimeType: detectMimeType(outfit.imageData), name: rc.name, outfitName: outfit.name, description: desc, type: 'clothing' });
+                } else if (desc) {
+                    textOnlyClothing.push({ charName: rc.name, outfitName: outfit.name, description: desc });
+                }
+            }
+        }
+    }
+
+    // 5. Enabled NPCs
+    const selectedNpcKeys = new Set(Array.from(selected).filter(id => String(id).startsWith('npc:')).map(id => String(id).slice(4)));
+    if (selectedNpcKeys.size > 0) {
+        for (const npc of (settings.npcReferences || [])) {
+            ensureNpcDefaults(npc);
+            if (!npc.enabled || !npc.name) continue;
+            const npcKey = npc.id || npc.name;
+            if (!selectedNpcKeys.has(npcKey)) continue;
+            const npcAppearance = (npc.appearances && typeof pickDescription === 'function')
+                ? pickDescription(descriptionPair(npc.appearances, npc.appearance), apiDescFormat)
+                : (npc.appearance || '');
+            if (npcAppearance) textDirectives.push(`[CHARACTER APPEARANCE for "${npc.name}"]: ${npcAppearance}`);
+            people.push({ name: npc.name, names: [npc.name, ...getNpcAliases(npc)], appearance: npcAppearance });
+            if (supportsImageRefs && npc.imageData) {
+                npcRefs.push({ data: npc.imageData, mimeType: detectMimeType(npc.imageData), name: npc.name, type: 'face' });
+            }
+            const activeNpcOutfit = getActiveNpcOutfit(npc);
+            const npcOutfitDesc = activeNpcOutfit ? getItemDescription(activeNpcOutfit, apiDescFormat) : '';
+            if (npcOutfitDesc) outfitDescriptions.push(`${npc.name}: ${npcOutfitDesc}`);
+            if (supportsImageRefs && activeNpcOutfit?.imageData && wardrobeMode === 'both') {
+                outfitRefs.push({
+                    data: activeNpcOutfit.imageData,
+                    mimeType: detectMimeType(activeNpcOutfit.imageData),
+                    name: npc.name,
+                    outfitName: activeNpcOutfit.name,
+                    description: npcOutfitDesc,
+                    type: 'clothing',
+                });
+            } else if (npcOutfitDesc) {
+                textOnlyClothing.push({ charName: npc.name, outfitName: activeNpcOutfit?.name || '', description: npcOutfitDesc });
+            } else if (npc.outfit) {
+                outfitDescriptions.push(`${npc.name}: ${npc.outfit}`);
+                textOnlyClothing.push({ charName: npc.name, outfitName: '', description: npc.outfit });
+            }
+        }
+    }
+
+    return {
+        charFace,
+        userFace,
+        outfitRefs,
+        npcRefs,
+        locationRef: null,
+        outfitDescriptions,
+        textOnlyClothing,
+        textDirectives,
+        personTags,
+        people,
+        warnings,
+    };
+}
+
+function getStudioPresetRuleOptions() {
+    const ctx = SillyTavern.getContext();
+    const oai = ctx?.chatCompletionSettings || {};
+    let presetName = String(oai.preset_name || '').trim();
+    if (!presetName && typeof document !== 'undefined') {
+        const presetSelect = document.getElementById('settings_preset_openai');
+        presetName = String(presetSelect?.options?.[presetSelect.selectedIndex]?.textContent || '').trim();
+    }
+    const rawPrompts = Array.isArray(oai.prompts) ? oai.prompts : [];
+    const options = rawPrompts
+        .filter(p => p && String(p.content || '').trim().length > 0)
+        .map(p => ({
+            id: String(p.identifier || p.name || ''),
+            name: String(p.name || p.identifier || 'Промпт'),
+            enabled: p.enabled !== false,
+        }))
+        .filter(o => o.id);
+    const hasAutoRules = options.some(o => o.enabled && /style|visual|image|scene|illustration|art|правил|стил|картин/i.test(`${o.id} ${o.name}`));
+    return { presetName, hasAutoRules, options };
+}
+
+async function getStudioRewriteContext({
+    includeCard = true,
+    includePersona = true,
+    includeLore = false,
+    includeLastMsgs = true,
+    lastMsgsCount = 6,
+    selectedIds = [],
+    idea = '',
+    presetRuleId = '',
+} = {}) {
+    const ctx = SillyTavern.getContext();
+    const settings = getSettings();
+    const selected = new Set(Array.isArray(selectedIds) ? selectedIds : []);
+    let cardsText = '';
+    let personaText = '';
+    let loreText = '';
+    let messagesText = '';
+    let presetRules = '';
+
+    if (includeCard) {
+        const cardChunks = [];
+        if (ctx.groupId && Array.isArray(ctx.groups)) {
+            const grp = ctx.groups.find(g => g.id === ctx.groupId);
+            for (const avatar of (grp?.members || [])) {
+                if (selected.size && !selected.has(`group:${avatar}`)) continue;
+                const ch = (ctx.characters || []).find(c => c.avatar === avatar);
+                if (!ch) continue;
+                const chunk = [ch.name, ch.description, ch.personality, ch.scenario].filter(Boolean).join('\n');
+                if (chunk) cardChunks.push(chunk.slice(0, 1500));
+            }
+        } else if (ctx.characterId !== undefined && ctx.characters?.[ctx.characterId]) {
+            const ch = ctx.characters[ctx.characterId];
+            const chunk = [ch.name, ch.description, ch.personality, ch.scenario].filter(Boolean).join('\n');
+            if (chunk) cardChunks.push(chunk.slice(0, 3000));
+        }
+        cardsText = cardChunks.join('\n---\n').slice(0, 4000);
+    }
+
+    if (includePersona) {
+        const personaName = getExtensionPersona(settings)?.name || ctx.name1 || '';
+        const personaDesc = String(
+            ctx.persona
+            || ctx.powerUserSettings?.persona_descriptions?.[settings.userAvatarFile]?.description
+            || ''
+        ).trim();
+        const userEntity = getCurrentLibraryEntity('user', settings);
+        const userProf = getCharacterProfile('user', userEntity.key, settings, false);
+        const parts = [];
+        if (personaName) parts.push(`Name: ${personaName}`);
+        if (personaDesc) parts.push(personaDesc.slice(0, 2000));
+        if (userProf?.appearance) parts.push(`Appearance: ${userProf.appearance}`);
+        personaText = parts.join('\n').slice(0, 2500);
+    }
+
+    if (includeLore) {
+        try {
+            const loreChunks = [];
+            const ch = ctx.characterId !== undefined ? ctx.characters?.[ctx.characterId] : null;
+            const charWorld = ch?.data?.extensions?.world || ch?.extensions?.world || '';
+            const worldName = charWorld || ctx.chatMetadata?.world_info || '';
+            if (worldName && typeof ctx.loadWorldInfo === 'function') {
+                const wi = await ctx.loadWorldInfo(worldName);
+                const entries = Object.values(wi?.entries || {});
+                const hay = String(idea || '').toLowerCase();
+                for (const entry of entries) {
+                    if (!entry || entry.disable || !entry.content) continue;
+                    const keys = Array.isArray(entry.key) ? entry.key : [];
+                    const matched = entry.constant || (hay && keys.some(k => k && hay.includes(String(k).toLowerCase())));
+                    if (matched) loreChunks.push(String(entry.content).trim().slice(0, 600));
+                    if (loreChunks.join('\n').length >= 2800) break;
+                }
+            }
+            loreText = loreChunks.join('\n---\n').slice(0, 3000);
+        } catch (err) {
+            iigLog('WARN', `Studio lore read skipped: ${err?.message || err}`);
+        }
+    }
+
+    if (includeLastMsgs && Array.isArray(ctx.chat)) {
+        const count = Math.max(1, Math.min(50, Number(lastMsgsCount) || 6));
+        const recent = ctx.chat
+            .filter(m => m && !m.is_system)
+            .slice(-count)
+            .map(m => {
+                const speaker = m.name || (m.is_user ? (ctx.name1 || 'User') : 'Character');
+                const clean = String(m.mes || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1200);
+                return `${speaker}: ${clean}`;
+            });
+        messagesText = recent.join('\n');
+    }
+
+    if (presetRuleId) {
+        const rawPrompts = Array.isArray(ctx?.chatCompletionSettings?.prompts) ? ctx.chatCompletionSettings.prompts : [];
+        const found = rawPrompts.find(p => p && String(p.identifier || p.name || '') === String(presetRuleId));
+        if (found?.content) presetRules = String(found.content).trim().slice(0, 2000);
+    }
+
+    return { cardsText, personaText, loreText, messagesText, presetRules };
+}
+
+async function rewriteStudioWithChatModel({ system, user, maxTokens = 8192 }) {
+    const ctx = SillyTavern.getContext();
+    if (typeof ctx.generateRaw !== 'function') {
+        throw new Error('Модель чата SillyTavern недоступна (generateRaw). Выберите «Своё подключение».');
+    }
+    const answer = ctx.generateRaw.length >= 2
+        ? await ctx.generateRaw(user, null, false, false, system, maxTokens)
+        : await ctx.generateRaw({ prompt: user, systemPrompt: system, responseLength: maxTokens });
+    if (!String(answer || '').trim()) throw new Error('Модель чата вернула пустой ответ');
+    return String(answer).trim();
+}
+
+async function rewriteStudioWithCustomApi({ system, user, model, maxTokens = 8192 }) {
+    const settings = getSettings();
+    const endpoint = settings.promptGenEndpoint || settings.wardrobeDescEndpoint || settings.endpoint;
+    const apiKey = settings.promptGenApiKey || settings.wardrobeDescApiKey || settings.apiKey;
+    const useModel = String(model || settings.studioRewriteModel || settings.promptGenModel || settings.wardrobeDescModel || '').trim();
+    if (!endpoint || !apiKey) {
+        throw new Error('Настройте Endpoint и API ключ в «Генератор промпта» или основном API.');
+    }
+    if (!useModel) {
+        throw new Error('Укажите модель для переделки в «Своё подключение».');
+    }
+    const response = await fetch(buildOpenAIUrl(endpoint, 'chat/completions'), {
+        method: 'POST',
+        headers: buildAuthHeaders(apiKey, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+            model: useModel,
+            max_tokens: maxTokens,
+            temperature: 0.7,
+            messages: [
+                { role: 'system', content: system },
+                { role: 'user', content: user },
+            ],
+        }),
+    });
+    if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(`API ошибка (${response.status}): ${text.slice(0, 300)}`);
+    }
+    const result = await response.json();
+    const answer = extractChatCompletionText(result, 'Студия');
+    if (!answer) throw new Error('Модель вернула пустой ответ');
+    return answer;
+}
+
+async function fetchStudioRewriteModels() {
+    const settings = getSettings();
+    const endpoint = settings.promptGenEndpoint || settings.wardrobeDescEndpoint || settings.endpoint;
+    const apiKey = settings.promptGenApiKey || settings.wardrobeDescApiKey || settings.apiKey;
+    if (endpoint && apiKey) {
+        const response = await fetch(buildOpenAIUrl(endpoint, 'models'), {
+            method: 'GET',
+            headers: buildAuthHeaders(apiKey),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        return extractModelIdsFromStatusPayload(data);
+    }
+    return fetchPromptGenerationModels();
+}
+
+async function uploadStudioImageFile(base64Data, format = 'png', folder = 'haruspics-studio', filename = '') {
+    const ctx = SillyTavern.getContext();
+    const resp = await fetch('/api/images/upload', {
+        method: 'POST',
+        headers: typeof ctx.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            image: base64Data,
+            format: format || 'png',
+            ch_name: folder || 'haruspics-studio',
+            filename: filename || `studio_${Date.now()}`,
+        }),
+    });
+    if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || `Ошибка сохранения картинки (${resp.status})`);
+    }
+    const json = await resp.json();
+    if (!json?.path) throw new Error('Сервер не вернул путь файла');
+    return String(json.path);
+}
+
+async function deleteStudioImageFile(filePath) {
+    if (!filePath) return false;
+    try {
+        const ctx = SillyTavern.getContext();
+        const resp = await fetch('/api/images/delete', {
+            method: 'POST',
+            headers: typeof ctx.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: String(filePath).replace(/\\/g, '/').replace(/^\/+/, '') }),
+        });
+        return Boolean(resp.ok);
+    } catch (error) {
+        iigLog('WARN', `Studio delete failed for ${filePath}: ${error?.message || error}`);
+        return false;
+    }
+}
+
+function countStudioImageReferences(filePath) {
+    if (!filePath) return 0;
+    const norm = String(filePath).replace(/\\/g, '/').replace(/^\/+/, '');
+    const settings = getSettings();
+    let count = 0;
+
+    for (const item of getWardrobeImageItems(settings)) {
+        if (item?.imageFile && String(item.imageFile).replace(/\\/g, '/').replace(/^\/+/, '') === norm) count++;
+    }
+    for (const bucket of [settings.characterProfiles?.characters, settings.characterProfiles?.users]) {
+        for (const prof of Object.values(bucket || {})) {
+            if (prof?.customAvatarFile && String(prof.customAvatarFile).replace(/\\/g, '/').replace(/^\/+/, '') === norm) count++;
+            for (const rc of (prof?.rpgCharacters || [])) {
+                if (rc?.avatarFile && String(rc.avatarFile).replace(/\\/g, '/').replace(/^\/+/, '') === norm) count++;
+            }
+        }
+    }
+    for (const npc of (settings.npcReferences || [])) {
+        if (npc?.imageFile && String(npc.imageFile).replace(/\\/g, '/').replace(/^\/+/, '') === norm) count++;
+        for (const out of (npc?.outfits || [])) {
+            if (out?.imageFile && String(out.imageFile).replace(/\\/g, '/').replace(/^\/+/, '') === norm) count++;
+        }
+    }
+    for (const st of (settings.styleGalleryItems || [])) {
+        if (st?.previewFile && String(st.previewFile).replace(/\\/g, '/').replace(/^\/+/, '') === norm) count++;
+    }
+    return count;
+}
+
+async function listStudioDiskImages() {
+    const ctx = SillyTavern.getContext();
+    try {
+        const resp = await fetch('/api/images/list', {
+            method: 'POST',
+            headers: typeof ctx.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ folder: 'haruspics-studio' }),
+        });
+        if (!resp.ok) return [];
+        const raw = await resp.json().catch(() => []);
+        if (!Array.isArray(raw)) return [];
+        return raw.map(entry => {
+            if (typeof entry === 'string') {
+                const p = entry.includes('/') ? entry : `user/images/haruspics-studio/${entry}`;
+                return { path: p.replace(/^\/+/, ''), folder: 'haruspics-studio', modifiedAt: null };
+            }
+            return {
+                path: String(entry?.path || '').replace(/^\/+/, ''),
+                folder: entry?.folder || 'haruspics-studio',
+                modifiedAt: entry?.modifiedAt || entry?.mtime || null,
+            };
+        }).filter(x => x.path);
+    } catch (error) {
+        iigLog('WARN', `Studio listDiskImages failed: ${error?.message || error}`);
+        return [];
+    }
+}
+
+function getStudioRefSlots() {
+    const ctx = SillyTavern.getContext();
+    const settings = getSettings();
+    const charName = ctx.characterId !== undefined ? (ctx.characters?.[ctx.characterId]?.name || '') : '';
+    const userName = getExtensionPersona(settings)?.name || ctx.name1 || 'Юзер';
+    const slots = [];
+
+    if (charName) {
+        slots.push({ id: 'char', label: 'Реф лица персонажа', currentName: charName, kind: 'char' });
+    }
+    slots.push({ id: 'user', label: 'Реф лица персоны', currentName: userName, kind: 'user' });
+
+    if (charName) {
+        migrateOldCharacterLibrary(settings);
+        const charProfile = getCharacterProfile('char', getCurrentCharacterLibraryKey(), settings, false);
+        if (charProfile?.rpgMode) {
+            for (const rc of (charProfile.rpgCharacters || [])) {
+                if (!rc?.name) continue;
+                slots.push({ id: `rpg:${rc.id}`, label: 'Реф RPG-персонажа', currentName: rc.name, kind: 'rpg' });
+            }
+        }
+    }
+
+    for (const npc of (settings.npcReferences || [])) {
+        if (!npc || npc.enabled === false || !npc.name) continue;
+        slots.push({ id: `npc:${npc.id || npc.name}`, label: 'Реф NPC', currentName: npc.name, kind: 'npc' });
+    }
+
+    slots.push({ id: 'wardrobe:char', label: 'В гардероб персонажа (наряд)', currentName: charName, kind: 'wardrobe' });
+    slots.push({ id: 'wardrobe:user', label: 'В гардероб персоны (наряд)', currentName: userName, kind: 'wardrobe' });
+    slots.push({ id: 'style', label: 'Превью в галерее стилей', currentName: '', kind: 'style' });
+    return slots;
+}
+
+async function assignStudioRefSlot(slotId, jpeg768DataUrl, { item } = {}) {
+    const settings = getSettings();
+    const rawBase64 = String(jpeg768DataUrl || '').replace(/^data:[^;]+;base64,/, '');
+    if (!rawBase64) throw new Error('Не удалось подготовить изображение');
+
+    if (slotId === 'char' || slotId === 'user') {
+        migrateOldCharacterLibrary(settings);
+        const entity = getCurrentLibraryEntity(slotId, settings);
+        const profile = getCharacterProfile(slotId, entity.key, settings, true);
+        profile.avatarSource = 'custom';
+        profile.customAvatarData = rawBase64;
+        saveSettings();
+        if (typeof renderCharacterProfiles === 'function') renderCharacterProfiles();
+        return;
+    }
+
+    if (String(slotId).startsWith('rpg:')) {
+        const rpgId = String(slotId).slice(4);
+        updateRpgCharacter(rpgId, { avatarData: rawBase64 });
+        if (typeof renderCharacterProfiles === 'function') renderCharacterProfiles();
+        return;
+    }
+
+    if (String(slotId).startsWith('npc:')) {
+        const npcKey = String(slotId).slice(4);
+        const npc = (settings.npcReferences || []).find(n => n && (n.id === npcKey || n.name === npcKey));
+        if (!npc) throw new Error('NPC не найден');
+        npc.imageData = rawBase64;
+        saveSettings();
+        if (typeof renderNpcList === 'function') renderNpcList();
+        return;
+    }
+
+    if (slotId === 'wardrobe:char' || slotId === 'wardrobe:user') {
+        const target = slotId === 'wardrobe:user' ? 'user' : 'char';
+        const title = String(item?.idea || '').trim().slice(0, 40) || 'Наряд из Студии';
+        addWardrobeItem(title, rawBase64, target, 'full');
+        updateFloatingButtonBadge();
+        return;
+    }
+
+    if (slotId === 'style') {
+        const title = String(item?.idea || '').trim().slice(0, 36) || 'Стиль из Студии';
+        const stylePrompt = String(item?.prompt || '').trim();
+        addStyleGalleryItem(title, stylePrompt, rawBase64);
+        if (typeof renderStyleGallery === 'function') renderStyleGallery();
+        return;
+    }
+
+    throw new Error(`Неизвестный слот референса: ${slotId}`);
+}
+
+function initStudioController() {
+    if (studioController) return studioController;
+    studioController = createStudioController({
+        getContext: () => SillyTavern.getContext(),
+        getSettings: () => getSettings(),
+        saveSettings: () => saveSettings(),
+        generateImageWithRetry: (prompt, style, onStatus, options) =>
+            generateImageWithRetry(prompt, style, onStatus, options),
+        providerSupportsImageRefs: (settings) => providerSupportsImageRefs(settings),
+        getProviderAspectRatios: (settings) => getStudioProviderAspectRatios(settings),
+        buildEffectiveStyle: (tagStyle) => buildEffectiveStyle(tagStyle),
+        getEffectiveNegativePrompt: (tagNeg) => getEffectiveNegativePrompt(tagNeg),
+        loadPreset: (presetId) => {
+            loadPreset(presetId);
+            refreshApiPresetUIFromSettings?.();
+        },
+        openSettingsPanel: () => openExtensionApiSettingsPanel(),
+        getSubjects: () => buildStudioSubjects(),
+        collectSubjectRefs: (selectedIds, opts) => collectStudioSubjectRefs(selectedIds, opts),
+        getPresetRuleOptions: () => getStudioPresetRuleOptions(),
+        getRewriteContext: (opts) => getStudioRewriteContext(opts),
+        rewriteWithChatModel: (opts) => rewriteStudioWithChatModel(opts),
+        rewriteWithCustomApi: (opts) => rewriteStudioWithCustomApi(opts),
+        fetchRewriteModels: () => fetchStudioRewriteModels(),
+        uploadImage: (base64Data, format, folder, filename) => uploadStudioImageFile(base64Data, format, folder, filename),
+        deleteImage: (filePath) => deleteStudioImageFile(filePath),
+        countImageReferences: (filePath) => countStudioImageReferences(filePath),
+        listDiskImages: () => listStudioDiskImages(),
+        openImageViewer: (src, caption) => openImageViewer(src, caption),
+        getRefSlots: () => getStudioRefSlots(),
+        assignRefSlot: (slotId, jpeg768DataUrl, meta) => assignStudioRefSlot(slotId, jpeg768DataUrl, meta),
+        onChatImageInserted: (messageId) => {
+            setTimeout(() => {
+                const mesEl = document.querySelector(`#chat .mes[mesid="${messageId}"]`);
+                if (mesEl) restoreImageRegenButtons(mesEl, Number(messageId));
+            }, 60);
+        },
+        notify: {
+            info: (m, t) => toastr.info(m, t || 'Студия'),
+            success: (m, t) => toastr.success(m, t || 'Студия'),
+            warning: (m, t) => toastr.warning(m, t || 'Студия'),
+            error: (m, t) => toastr.error(m, t || 'Студия'),
+        },
+        log: (level, ...args) => iigLog(level, ...args),
+    });
+    return studioController;
+}
+
 (function init() {
     const context = SillyTavern.getContext();
     refreshExtensionStylesheet();
     getSettings();
     seedStarterCosmetics(getSettings());
+    initStudioController();
 
     context.eventSource.on(context.event_types.APP_READY, () => {
         syncUserPersonaFromChat();
@@ -13658,6 +14896,7 @@ async function refreshExtensionStylesheet() {
         applyImageDisplayMode();
         updateWardrobeInjection();
         updateImageModeInjection();
+        updateStudioBarButtonVisibility();
         // Old base64 pictures → files, in the background so start-up is not slowed down.
         setTimeout(() => migrateWardrobeImagesToFiles(), 3000);
         console.log('[IIG] Inline Image Generation v3.0 loaded');
@@ -13676,6 +14915,8 @@ async function refreshExtensionStylesheet() {
             // Bot profile / RPG mode depend on the open character
             renderCharacterProfiles();
             updateFloatingButtonBadge();
+            updateStudioBarButtonVisibility();
+            studioController?.onChatChanged();
             if (iigWardrobeModal) openWardrobeModal();
         }, 100);
         setTimeout(updateCharAvatarPreview, 200);
@@ -13706,8 +14947,9 @@ async function refreshExtensionStylesheet() {
         await onMessageReceived(messageId);
     });
 
-    // Wardrobe button in the input bar
+    // Wardrobe & Studio buttons in the input bar
     createFloatingWardrobeButton();
+    createStudioBarButton();
     observePromptPanels();
 
     console.log('[IIG] Inline Image Generation v3.0 initialized');

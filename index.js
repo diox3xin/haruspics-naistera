@@ -12172,7 +12172,15 @@ let iigCurrentWardrobeTab = 'char';
 // «Одежда» / «Причёски» / «Макияж» / «Аксессуары» inside the bot / user tab of the wardrobe window.
 let iigWardrobeKind = 'outfit';
 const iigSelectedAccessoryId = { char: null, user: null };
-let iigWardrobeFilter = { category: 'all', search: '', tag: '', favOnly: false };
+let iigWardrobeFilter = { category: 'all', search: '', favOnly: false };
+// Hashtag filters are isolated per wardrobe target (bot, user, and each RPG character).
+const iigWardrobeTagFilters = Object.create(null);
+function getWardrobeTagFilter(target) {
+    return iigWardrobeTagFilters[String(target || 'char')] || '';
+}
+function setWardrobeTagFilter(target, tag) {
+    iigWardrobeTagFilters[String(target || 'char')] = String(tag || '');
+}
 /** «Выбрать несколько» in the outfit list: ticked outfit ids of one tab. */
 const iigWardrobeSelection = { active: false, target: '', ids: new Set() };
 let iigRefGenState = {
@@ -12395,9 +12403,9 @@ function renderQuickWardrobeList() {
     const tagsVisible = settings.wardrobeTagsVisible !== false;
     const allTags = collectWardrobeTags(allItems);
     // A tag that no outfit of this tab has any more (deleted / renamed) stops filtering.
-    if (iigWardrobeFilter.tag && !allTags.some(tag => tag.toLowerCase() === iigWardrobeFilter.tag.toLowerCase())) iigWardrobeFilter.tag = '';
+    if (getWardrobeTagFilter(target) && !allTags.some(tag => tag.toLowerCase() === getWardrobeTagFilter(target).toLowerCase())) setWardrobeTagFilter(target, '');
     const sort = Object.hasOwn(WARDROBE_SORTS, settings.wardrobeSort) ? settings.wardrobeSort : 'added';
-    const items = sortWardrobeItems(filterWardrobeItems(allItems, tagsVisible ? iigWardrobeFilter : { ...iigWardrobeFilter, tag: '' }), sort);
+    const items = sortWardrobeItems(filterWardrobeItems(allItems, tagsVisible ? { ...iigWardrobeFilter, tag: getWardrobeTagFilter(target) } : { ...iigWardrobeFilter, tag: '' }), sort);
     const imgSrc = itemImageSrc;
     const selection = iigWardrobeSelection;
     if (selection.active && selection.target !== target) { selection.active = false; selection.ids.clear(); }
@@ -12440,8 +12448,8 @@ function renderQuickWardrobeList() {
         </div>
         ${tagsVisible && allTags.length ? `
         <div class="iig-wardrobe-tagbar" role="group" aria-label="Фильтр по тегу">
-            <button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag ? '' : ' is-active'}" data-tag="" aria-pressed="${!iigWardrobeFilter.tag}">все</button>
-            ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase()}">#${escapeHtml(tag)}</button>`).join('')}
+            <button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${getWardrobeTagFilter(target) ? '' : ' is-active'}" data-tag="" aria-pressed="${!getWardrobeTagFilter(target)}">все</button>
+            ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase()}">#${escapeHtml(tag)}</button>`).join('')}
         </div>` : ''}`;
 
     const body = items.length === 0
@@ -12982,7 +12990,7 @@ function bindWardrobeAdd(container, target) {
         const result = await openTextWardrobeItemDialog('outfit');
         if (!result) return;
         const category = iigWardrobeFilter.category in WARDROBE_CATEGORIES ? iigWardrobeFilter.category : 'full';
-        const tags = getSettings().wardrobeTagsVisible !== false && iigWardrobeFilter.tag ? [iigWardrobeFilter.tag] : [];
+        const tags = getSettings().wardrobeTagsVisible !== false && getWardrobeTagFilter(target) ? [getWardrobeTagFilter(target)] : [];
         const added = addWardrobeItem(result.name, null, target, category, result.cardVisual ? { cardVisual: result.cardVisual } : {});
         added.tags = [...tags];
         if (result.description) updateWardrobeItemDescription(added.id, result.description);
@@ -13000,7 +13008,7 @@ function bindWardrobeAdd(container, target) {
         if (!files.length) return;
         const category = iigWardrobeFilter.category in WARDROBE_CATEGORIES ? iigWardrobeFilter.category : 'full';
         // The tag being filtered goes onto the new outfits, so they stay in view.
-        const tags = getSettings().wardrobeTagsVisible !== false && iigWardrobeFilter.tag ? [iigWardrobeFilter.tag] : [];
+        const tags = getSettings().wardrobeTagsVisible !== false && getWardrobeTagFilter(target) ? [getWardrobeTagFilter(target)] : [];
         const added = [];
         try {
             for (const file of files) {
@@ -13110,7 +13118,7 @@ function bindWardrobeToolbar(container) {
     container.querySelectorAll('.iig-wardrobe-tag-filter').forEach(button => {
         button.addEventListener('click', () => {
             const tag = button.dataset.tag || '';
-            iigWardrobeFilter.tag = iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase() ? '' : tag;
+            setWardrobeTagFilter(target, getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase() ? '' : tag);
             renderQuickWardrobeList();
         });
     });

@@ -31,7 +31,9 @@
     color-scheme: dark;
 }
 
-#iig-studio-overlay[hidden] {
+#iig-studio-overlay[hidden],
+#iig-studio-overlay [hidden],
+.iig-studio-dialog-backdrop [hidden] {
     display: none !important;
 }
 

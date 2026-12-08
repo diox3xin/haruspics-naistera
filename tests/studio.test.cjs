@@ -32,6 +32,7 @@ test('studio.css contains dark-safe fallbacks, float/modal modes, stacked non-ov
     const css = fs.readFileSync(STUDIO_CSS_PATH, 'utf8');
     assert.match(css, /#iig-studio-overlay\.iig-studio-overlay--float/);
     assert.match(css, /#iig-studio-overlay\.iig-studio-overlay--modal/);
+    assert.match(css, /#iig-studio-overlay \[hidden\][\s\S]*?display:\s*none\s*!important/);
     assert.match(css, /\.iig-studio-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/s);
     assert.match(css, /\.iig-studio-left,\s*\.iig-studio-right\s*\{[^}]*min-height:\s*auto;[^}]*flex-shrink:\s*0;/s);
     assert.match(css, /@media \(max-width:\s*768px\)[\s\S]*#iig-studio-overlay\.iig-studio-overlay--modal \.iig-studio-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);

@@ -12537,7 +12537,7 @@ function renderQuickWardrobeList() {
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
     bindWardrobeKindSwitch(content);
-    bindWardrobeToolbar(content);
+    bindWardrobeToolbar(content, target);
     bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
         setWardrobeDescFormat(format);
         renderQuickWardrobeList();
@@ -12667,7 +12667,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
     bindWardrobeKindSwitch(content);
-    bindWardrobeToolbar(content);
+    bindWardrobeToolbar(content, target);
     bindWardrobeDockToggle(content);
     bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
         setWardrobeDescFormat(format);
@@ -12845,7 +12845,7 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
     bindWardrobeKindSwitch(content);
-    bindWardrobeToolbar(content);
+    bindWardrobeToolbar(content, target);
     bindWardrobeDockToggle(content);
     bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
         setWardrobeDescFormat(format);
@@ -13071,7 +13071,7 @@ function sortWardrobeItems(items, sort = 'added') {
         .map(entry => entry.item);
 }
 
-function bindWardrobeToolbar(container) {
+function bindWardrobeToolbar(container, target) {
     const search = container.querySelector('.iig-wardrobe-search');
     search?.addEventListener('input', event => {
         iigWardrobeFilter.search = event.target.value;

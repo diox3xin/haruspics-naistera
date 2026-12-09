@@ -901,6 +901,16 @@ export async function ensureStudioStylesheet() {
         href = '/scripts/extensions/third-party/haruspics-naistera/studio.css';
     }
 
+    // Mount immediately with version fallback so Studio never flashes unstyled while awaiting fetch
+    const fallbackHref = `${href}?v=${encodeURIComponent(STUDIO_VERSION)}`;
+    if (!document.getElementById('iig-studio-style')) {
+        const immediate = document.createElement('link');
+        immediate.id = 'iig-studio-style';
+        immediate.rel = 'stylesheet';
+        immediate.href = fallbackHref;
+        document.head.appendChild(immediate);
+    }
+
     let versionToken = STUDIO_VERSION;
     try {
         if (typeof fetch === 'function') {
@@ -2428,19 +2438,28 @@ export function createStudioController(deps = {}) {
         if (!overlayEl || !windowEl) return;
         const mobile = isMobileViewport();
         const mode = mobile ? 'modal' : rect.mode;
+        overlayEl.classList.toggle('iig-studio-overlay--mobile', mobile);
         overlayEl.classList.toggle('iig-studio-overlay--float', mode === 'float');
         overlayEl.classList.toggle('iig-studio-overlay--modal', mode === 'modal');
 
         if (mode === 'float') {
             windowEl.style.left = `${rect.x}px`;
             windowEl.style.top = `${rect.y}px`;
+            windowEl.style.right = '';
+            windowEl.style.bottom = '';
             windowEl.style.width = `${rect.w}px`;
             windowEl.style.height = `${rect.h}px`;
+            windowEl.style.maxWidth = '';
+            windowEl.style.maxHeight = '';
         } else {
             windowEl.style.left = '';
             windowEl.style.top = '';
+            windowEl.style.right = '';
+            windowEl.style.bottom = '';
             windowEl.style.width = '';
             windowEl.style.height = '';
+            windowEl.style.maxWidth = '';
+            windowEl.style.maxHeight = '';
         }
 
         const modeBtn = windowEl.querySelector('[data-act="toggle-mode"]');
@@ -2449,6 +2468,11 @@ export function createStudioController(deps = {}) {
             modeBtn.textContent = mode === 'float' ? '⤢' : '⤡';
             modeBtn.title = mode === 'float' ? 'На весь экран' : 'Плавающее окно';
         }
+    }
+
+    function handleWindowResize() {
+        if (!isOpen || !overlayEl || !windowEl) return;
+        applyWindowGeometry(loadWindowGeometry());
     }
 
     function bindWindowDragAndResize() {
@@ -2613,6 +2637,7 @@ export function createStudioController(deps = {}) {
 
         if (typeof window !== 'undefined') {
             window.addEventListener('keydown', handleGlobalKeydown, true);
+            window.addEventListener('resize', handleWindowResize, { passive: true });
         }
     }
 
@@ -3756,7 +3781,7 @@ export function createStudioController(deps = {}) {
             overlayEl.hidden = false;
             applyWindowGeometry(loadWindowGeometry());
             renderAll();
-            windowEl?.focus?.();
+            windowEl?.focus?.({ preventScroll: true });
         }
         return true;
     }
@@ -3811,6 +3836,7 @@ export function createStudioController(deps = {}) {
         thumbObserver?.disconnect();
         if (typeof window !== 'undefined') {
             window.removeEventListener('keydown', handleGlobalKeydown, true);
+            window.removeEventListener('resize', handleWindowResize);
         }
         overlayEl?.remove();
         overlayEl = null;

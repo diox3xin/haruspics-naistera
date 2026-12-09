@@ -35,7 +35,13 @@ test('studio.css contains dark-safe fallbacks, float/modal modes, stacked non-ov
     assert.match(css, /#iig-studio-overlay \[hidden\][\s\S]*?display:\s*none\s*!important/);
     assert.match(css, /\.iig-studio-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/s);
     assert.match(css, /\.iig-studio-left,\s*\.iig-studio-right\s*\{[^}]*min-height:\s*auto;[^}]*flex-shrink:\s*0;/s);
-    assert.match(css, /@media \(max-width:\s*768px\)[\s\S]*#iig-studio-overlay\.iig-studio-overlay--modal \.iig-studio-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
+    assert.match(css, /@media \(max-width:\s*768px\)[\s\S]*#iig-studio-overlay\.iig-studio-overlay--modal \.iig-studio-body\s*\{[^}]*display:\s*flex\s*!important;[^}]*flex-direction:\s*column\s*!important;/);
+    assert.match(css, /#iig-studio-overlay\s*\{[\s\S]*z-index:\s*2147483000;/);
+    assert.match(css, /#iig-studio-overlay\.iig-studio-overlay--mobile\s*\{[^}]*width:\s*100vw\s*!important;[\s\S]*height:\s*100dvh\s*!important;/);
+    assert.match(css, /#iig-studio-overlay input\[type="checkbox"\][\s\S]*appearance:\s*checkbox\s*!important;[\s\S]*width:\s*18px\s*!important;[\s\S]*height:\s*18px\s*!important;/);
+    assert.match(css, /#iig-studio-overlay input\[type="checkbox"\]::before[\s\S]*display:\s*none\s*!important;/);
+    const hostCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+    assert.match(hostCss, /#iig-image-viewer\s*\{[^}]*z-index:\s*2147483020;/);
     assert.match(css, /color-scheme:\s*dark/);
     assert.match(css, /font-size:\s*16px\s*!important/);
     assert.match(css, /min-height:\s*40px/);

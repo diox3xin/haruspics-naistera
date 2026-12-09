@@ -160,6 +160,17 @@ export function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
+export function sanitizeStudioImagePath(rawPath, { preserveRelative = false } = {}) {
+    const clean = String(rawPath ?? '').trim();
+    if (!clean || /[\x00-\x1f\x7f]/.test(clean) || clean.startsWith('//')) return '';
+    const norm = clean.replace(/\\/g, '/');
+    const pathOnly = norm.split(/[?#]/)[0];
+    if (norm.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(norm)) return '';
+    if (/(?:^|\/)\.\.(?:\/|$)/.test(pathOnly)) return '';
+    if (preserveRelative) return norm;
+    return norm.startsWith('/') ? norm : `/${norm}`;
+}
+
 export function isGptImageModel(model) {
     const m = String(model || '').trim().toLowerCase();
     if (!m) return false;
@@ -765,7 +776,10 @@ export function buildStudioImageTag({
     };
     const instruction = JSON.stringify(payload)
         .replace(/[&'<>]/g, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
-    return `<img class="iig-generated-image" data-iig-instruction='${instruction}' src="${escapeHtml(imagePath)}">`;
+    const safePath = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(String(imagePath || '').trim())
+        ? String(imagePath).trim()
+        : sanitizeStudioImagePath(imagePath, { preserveRelative: true });
+    return `<img class="iig-generated-image" data-iig-instruction='${instruction}' src="${escapeHtml(safePath)}">`;
 }
 
 export function aspectRatioToCss(ar) {
@@ -946,7 +960,12 @@ export async function compressImageToJpegDataUrl(source, maxSize = 1024, quality
     if (source instanceof Blob) {
         blob = source;
     } else if (typeof source === 'string') {
-        const resp = await fetch(source);
+        const trimmed = source.trim();
+        const isRasterDataUrl = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed);
+        const isBlobUrl = /^blob:/i.test(trimmed);
+        const safePath = (isRasterDataUrl || isBlobUrl) ? trimmed : sanitizeStudioImagePath(trimmed);
+        if (!safePath) throw new Error('Blocked unsafe image source');
+        const resp = await fetch(safePath);
         if (!resp.ok) throw new Error(`Image load failed: ${resp.status}`);
         blob = await resp.blob();
     }
@@ -2783,11 +2802,13 @@ export function createStudioController(deps = {}) {
                                 ${recentRefs.length ? `
                                     <div class="iig-studio-hint">Недавние:</div>
                                     <div class="iig-studio-recent-strip">
-                                        ${recentRefs.slice(0, 12).map((rr, idx) => `
+                                        ${recentRefs.slice(0, 12).map((rr, idx) => {
+                                            const thumbSrc = sanitizeStudioImagePath(rr.path);
+                                            return thumbSrc ? `
                                             <button type="button" class="iig-studio-recent-thumb" data-recent-ref="${idx}" title="${escapeHtml(rr.name)}">
-                                                <img src="${escapeHtml(rr.path.startsWith('/') || rr.path.startsWith('http') ? rr.path : '/' + rr.path)}" alt="">
-                                            </button>
-                                        `).join('')}
+                                                <img src="${escapeHtml(thumbSrc)}" alt="">
+                                            </button>` : '';
+                                        }).join('')}
                                     </div>
                                 ` : ''}
                             </div>
@@ -2797,14 +2818,16 @@ export function createStudioController(deps = {}) {
                 </div>
                 ${extraRefs.length ? `
                     <div class="iig-studio-chips">
-                        ${extraRefs.map(r => `
+                        ${extraRefs.map(r => {
+                            const refSrc = sanitizeStudioImagePath(r.path);
+                            return `
                             <span class="iig-studio-ref-chip${r.on ? ' is-active' : ''}" data-extra-ref="${escapeHtml(r.id)}">
-                                <img src="${escapeHtml(r.path.startsWith('/') || r.path.startsWith('http') ? r.path : '/' + r.path)}" data-toggle-extra="${escapeHtml(r.id)}" alt="">
+                                ${refSrc ? `<img src="${escapeHtml(refSrc)}" data-toggle-extra="${escapeHtml(r.id)}" alt="">` : ''}
                                 <span class="iig-studio-ref-name" data-toggle-extra="${escapeHtml(r.id)}" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</span>
                                 <button type="button" class="iig-studio-ref-act" data-rename-extra="${escapeHtml(r.id)}" title="Переименовать">✎</button>
                                 <button type="button" class="iig-studio-ref-act" data-del-extra="${escapeHtml(r.id)}" title="Удалить">×</button>
-                            </span>
-                        `).join('')}
+                            </span>`;
+                        }).join('')}
                     </div>
                 ` : ''}
                 <div class="iig-studio-hint">${escapeHtml(subjectSummary)}</div>
@@ -3445,11 +3468,11 @@ export function createStudioController(deps = {}) {
                 ${paged.map(item => {
                     const selected = draft.selectedIds.has(item.id);
                     const caption = item.idea || item.prompt || '';
-                    const fullSrc = item.path.startsWith('/') || item.path.startsWith('http') ? item.path : `/${item.path}`;
+                    const fullSrc = sanitizeStudioImagePath(item.path);
                     return `
                         <div class="iig-studio-card${selected ? ' is-selected' : ''}${item.hidden ? ' is-hidden-card' : ''}" data-card-id="${escapeHtml(item.id)}">
                             <div class="iig-studio-thumb-box" style="--iig-card-ar:${aspectRatioToCss(item.ar)};" data-open-card="${escapeHtml(item.id)}">
-                                <img data-lazy-src="${escapeHtml(fullSrc)}" data-thumb-path="${escapeHtml(item.path)}" alt="">
+                                ${fullSrc ? `<img data-lazy-src="${escapeHtml(fullSrc)}" data-thumb-path="${escapeHtml(item.path)}" alt="">` : ''}
                                 ${showBadge && item.model ? `<span class="iig-studio-card-badge" title="${escapeHtml(item.model)}">${escapeHtml(item.model)}</span>` : ''}
                                 <button type="button" class="iig-studio-card-eye" data-card-hide="${escapeHtml(item.id)}" title="${item.hidden ? 'Показать' : 'Скрыть'}">
                                     <i class="fa-solid ${item.hidden ? 'fa-eye' : 'fa-eye-slash'}"></i>
@@ -3466,7 +3489,7 @@ export function createStudioController(deps = {}) {
                                     ${caps.supportsEdit ? `<button type="button" class="iig-studio-btn" data-card-edit="${escapeHtml(item.id)}" title="Правка по рефу">Правка</button>` : ''}
                                     <button type="button" class="iig-studio-btn" data-card-reroll="${escapeHtml(item.id)}" title="Ещё вариант">↻</button>
                                     <button type="button" class="iig-studio-btn" data-card-reuse="${escapeHtml(item.id)}" title="Копировать / повторить промпт"><i class="fa-regular fa-copy"></i></button>
-                                    <a class="iig-studio-btn" href="${escapeHtml(fullSrc)}" download="${escapeHtml(extractFileName(item.path))}" title="Скачать"><i class="fa-solid fa-download"></i></a>
+                                    ${fullSrc ? `<a class="iig-studio-btn" href="${escapeHtml(fullSrc)}" download="${escapeHtml(extractFileName(item.path))}" title="Скачать"><i class="fa-solid fa-download"></i></a>` : ''}
                                     <button type="button" class="iig-studio-btn iig-studio-btn--danger" data-card-del="${escapeHtml(item.id)}" title="Удалить"><i class="fa-solid fa-trash"></i></button>
                                 </div>
                             ` : ''}
@@ -3583,8 +3606,8 @@ export function createStudioController(deps = {}) {
                     renderGalleryOnly();
                     return;
                 }
-                const fullSrc = item.path.startsWith('/') || item.path.startsWith('http') ? item.path : `/${item.path}`;
-                openLightbox(fullSrc, item.idea || item.prompt || '');
+                const fullSrc = sanitizeStudioImagePath(item.path);
+                if (fullSrc) openLightbox(fullSrc, item.idea || item.prompt || '');
             });
         });
 

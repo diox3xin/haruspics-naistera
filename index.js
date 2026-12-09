@@ -30,15 +30,29 @@ let iigStudioBtn = null;
 const logBuffer = [];
 const MAX_LOG_ENTRIES = 200;
 
+function redactSecrets(text) {
+    let out = String(text ?? '').replace(/([?&]key=)[^&\s'"<>]+/gi, '$1[redacted]');
+    try {
+        const s = typeof getSettings === 'function' ? getSettings() : null;
+        if (s && typeof s === 'object') {
+            for (const field of ['apiKey', 'novelaiApiKey', 'promptGenApiKey', 'wardrobeDescApiKey', 'refGenApiKey']) {
+                const secret = typeof s[field] === 'string' ? s[field].trim() : '';
+                if (secret.length >= 8) out = out.replaceAll(secret, '[redacted]');
+            }
+        }
+    } catch (_) { /* ignore when called before settings init */ }
+    return out;
+}
+
 function iigLog(level, ...args) {
     const timestamp = new Date().toISOString();
-    const message = args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
+    const message = redactSecrets(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
     const entry = `[${timestamp}] [${level}] ${message}`;
     logBuffer.push(entry);
     if (logBuffer.length > MAX_LOG_ENTRIES) logBuffer.shift();
-    if (level === 'ERROR') console.error('[IIG]', ...args);
-    else if (level === 'WARN') console.warn('[IIG]', ...args);
-    else console.log('[IIG]', ...args);
+    if (level === 'ERROR') console.error('[IIG]', message);
+    else if (level === 'WARN') console.warn('[IIG]', message);
+    else console.log('[IIG]', message);
 }
 
 function exportLogs() {
@@ -664,8 +678,11 @@ function buildGeminiRequestCandidates(baseUrl, model, apiKey) {
 
     if (lower.includes('googleapis.com')) {
         return [{
-            url: `${clean}/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanApiKey)}`,
-            headers: { 'Content-Type': 'application/json' }
+            url: `${clean}/v1beta/models/${model}:generateContent`,
+            headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': cleanApiKey,
+            }
         }];
     }
 
@@ -3115,16 +3132,30 @@ const STARTER_COSMETIC_PRESETS = Object.freeze({
     ],
 });
 
+function sanitizeVisualSlug(slug) {
+    const clean = String(slug ?? '').trim().toLowerCase();
+    return /^[a-z0-9_-]{1,32}$/.test(clean) ? clean : '';
+}
+
+function sanitizeHexColor(color, fallback = '#ffb6c1') {
+    const clean = String(color ?? '').trim();
+    return /^#[0-9a-fA-F]{3,8}$/.test(clean) ? clean : fallback;
+}
+
 function presetSvgArtwork(kind, slug, palette = ['#ffb6c1', '#a8687a', '#241a1e']) {
-    const [c1, c2, bg] = palette;
+    const safeSlug = sanitizeVisualSlug(slug);
+    const arr = Array.isArray(palette) ? palette : [];
+    const c1 = sanitizeHexColor(arr[0], '#ffb6c1');
+    const c2 = sanitizeHexColor(arr[1], '#a8687a');
+    const bg = sanitizeHexColor(arr[2], '#241a1e');
     if (kind === 'makeup') {
-        const glitter = slug === 'party' ? '<circle cx="28" cy="24" r="1.4" fill="#ffe694"/><circle cx="72" cy="26" r="1.3" fill="#ffe694"/><circle cx="50" cy="18" r="1.2" fill="#fff"/>' : '';
-        const blush = (slug === 'cute' || slug === 'nude' || slug === 'bright')
+        const glitter = safeSlug === 'party' ? '<circle cx="28" cy="24" r="1.4" fill="#ffe694"/><circle cx="72" cy="26" r="1.3" fill="#ffe694"/><circle cx="50" cy="18" r="1.2" fill="#fff"/>' : '';
+        const blush = (safeSlug === 'cute' || safeSlug === 'nude' || safeSlug === 'bright')
             ? `<ellipse cx="24" cy="49" rx="9" ry="4.5" fill="${c1}" opacity="0.48"/><ellipse cx="76" cy="49" rx="9" ry="4.5" fill="${c1}" opacity="0.48"/>`
             : `<ellipse cx="22" cy="49" rx="8" ry="3.5" fill="${c2}" opacity="0.32"/><ellipse cx="78" cy="49" rx="8" ry="3.5" fill="${c2}" opacity="0.32"/>`;
         return `<svg viewBox="0 0 100 84" class="iig-visual-svg" aria-hidden="true">
-            <defs><linearGradient id="mk_${slug}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}" stop-opacity="0.35"/><stop offset="100%" stop-color="${bg}" stop-opacity="0.9"/></linearGradient></defs>
-            <rect width="100" height="84" rx="10" fill="url(#mk_${slug})"/>
+            <defs><linearGradient id="mk_${safeSlug}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}" stop-opacity="0.35"/><stop offset="100%" stop-color="${bg}" stop-opacity="0.9"/></linearGradient></defs>
+            <rect width="100" height="84" rx="10" fill="url(#mk_${safeSlug})"/>
             ${glitter}
             <path d="M16 32 Q29 22 42 32 Q29 37 16 32 Z" fill="${c1}" opacity="0.65"/>
             <path d="M58 32 Q71 22 84 32 Q71 37 58 32 Z" fill="${c1}" opacity="0.65"/>
@@ -3150,7 +3181,7 @@ function presetSvgArtwork(kind, slug, palette = ['#ffb6c1', '#a8687a', '#241a1e'
         };
         return `<svg viewBox="0 0 100 84" class="iig-visual-svg" aria-hidden="true">
             <rect width="100" height="84" rx="10" fill="${bg}"/>
-            ${shapes[slug] || shapes.messy_bun}
+            ${shapes[safeSlug] || shapes.messy_bun}
             <circle cx="50" cy="44" r="12" fill="rgba(255,244,240,0.16)" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
         </svg>`;
     }
@@ -3165,7 +3196,7 @@ function presetSvgArtwork(kind, slug, palette = ['#ffb6c1', '#a8687a', '#241a1e'
         };
         return `<svg viewBox="0 0 100 84" class="iig-visual-svg" aria-hidden="true">
             <rect width="100" height="84" rx="10" fill="${bg}"/>
-            ${outfitShapes[slug] || outfitShapes.dress}
+            ${outfitShapes[safeSlug] || outfitShapes.dress}
         </svg>`;
     }
     const accShapes = {
@@ -3178,14 +3209,15 @@ function presetSvgArtwork(kind, slug, palette = ['#ffb6c1', '#a8687a', '#241a1e'
     };
     return `<svg viewBox="0 0 100 84" class="iig-visual-svg" aria-hidden="true">
         <rect width="100" height="84" rx="10" fill="${bg}"/>
-        ${accShapes[slug] || accShapes.glasses}
+        ${accShapes[safeSlug] || accShapes.glasses}
     </svg>`;
 }
 
 function renderPresetCardVisual(visual, compact = false) {
     if (!visual || typeof visual !== 'object') return '';
-    const palette = Array.isArray(visual.palette) ? visual.palette : ['#ffb6c1', '#a8687a', '#241a1e'];
-    const dots = palette.map(color => `<span class="iig-visual-swatch" style="background:${escapeHtml(color)}"></span>`).join('');
+    const palette = (Array.isArray(visual.palette) ? visual.palette : ['#ffb6c1', '#a8687a', '#241a1e'])
+        .map((color, idx) => sanitizeHexColor(color, idx === 2 ? '#241a1e' : idx === 1 ? '#a8687a' : '#ffb6c1'));
+    const dots = palette.map(color => `<span class="iig-visual-swatch" style="background:${color}"></span>`).join('');
     return `<div class="iig-wardrobe-card-img iig-visual-card${compact ? ' is-compact' : ''}">
         ${presetSvgArtwork(visual.kind, visual.slug, palette)}
         ${visual.subtitle ? `<div class="iig-visual-caption"><span>${escapeHtml(visual.subtitle)}</span><span class="iig-visual-swatches">${dots}</span></div>` : ''}
@@ -5929,7 +5961,8 @@ async function generateImageNaistera(prompt, style, refData, options = {}) {
         }
         lastNaisteraFailure = { ...sentRequest, status: response.status, detail: text.slice(0, 500) };
         iigLog('ERROR', `Naistera ${response.status} for this prompt (${body.prompt.length} chars, ${body.aspect_ratio}, ${model}):\n${body.prompt}`);
-        throw new Error(`Naistera API error (${response.status}): ${text.slice(0, 800)} [${describeNaisteraRequest(body)}]`);
+        const safeErr = msg => (typeof redactSecrets === 'function' ? redactSecrets(msg) : msg);
+        throw new Error(safeErr(`Naistera API error (${response.status}): ${text.slice(0, 800)} [${describeNaisteraRequest(body)}]`));
     }
 
     let result = await response.json();
@@ -6377,10 +6410,11 @@ async function generateImageOpenAI(prompt, style, refData, options = {}) {
         });
         if (editsResponse.ok) return await parseResponse(editsResponse);
 
+        const safeErr = msg => (typeof redactSecrets === 'function' ? redactSecrets(msg) : msg);
         const editsText = await editsResponse.text().catch(() => '');
         const canFallbackFromEdits = [400, 404, 405, 415, 422].includes(editsResponse.status) && !isNonRetryableOpenAIRefusal(editsText);
         if (!canFallbackFromEdits) {
-            throw new Error(`API Error (${editsResponse.status}): ${editsText}`);
+            throw new Error(safeErr(`API Error (${editsResponse.status}): ${editsText}`));
         }
 
         iigLog('WARN', `OpenAI images/edits returned ${editsResponse.status}, falling back to JSON images/generations: ${editsText.slice(0, 200)}`);
@@ -6398,7 +6432,7 @@ async function generateImageOpenAI(prompt, style, refData, options = {}) {
         const genWithRefsText = await genWithRefsResponse.text().catch(() => '');
         const canFallbackToTextOnly = [400, 404, 405, 415, 422].includes(genWithRefsResponse.status) && !isNonRetryableOpenAIRefusal(genWithRefsText);
         if (!canFallbackToTextOnly) {
-            throw new Error(`API Error (${genWithRefsResponse.status}): ${genWithRefsText}`);
+            throw new Error(safeErr(`API Error (${genWithRefsResponse.status}): ${genWithRefsText}`));
         }
 
         iigLog('WARN', `OpenAI images/generations with image returned ${genWithRefsResponse.status}, retrying text-only: ${genWithRefsText.slice(0, 200)}`);
@@ -6412,7 +6446,7 @@ async function generateImageOpenAI(prompt, style, refData, options = {}) {
         });
         if (!textOnlyResponse.ok) {
             const textOnlyErr = await textOnlyResponse.text().catch(() => '');
-            throw new Error(`API Error (${textOnlyResponse.status}): ${textOnlyErr}`);
+            throw new Error(safeErr(`API Error (${textOnlyResponse.status}): ${textOnlyErr}`));
         }
         return await parseResponse(textOnlyResponse);
     }
@@ -6431,7 +6465,8 @@ async function generateImageOpenAI(prompt, style, refData, options = {}) {
 
     if (!response.ok) {
         const text = await response.text();
-        throw new Error(`API Error (${response.status}): ${text}`);
+        const safeErr = msg => (typeof redactSecrets === 'function' ? redactSecrets(msg) : msg);
+        throw new Error(safeErr(`API Error (${response.status}): ${text}`));
     }
 
     return await parseResponse(response);
@@ -6686,7 +6721,7 @@ async function generateImageOpenAIChat(prompt, style, refData, options = {}) {
             iigLog('WARN', `Router rejected image_config ${JSON.stringify(body.image_config)}: ${text.slice(0, 200)}`);
             continue;
         }
-        throw new Error(`API Error (${response.status}): ${text.slice(0, 500)}`);
+        throw new Error((typeof redactSecrets === 'function' ? redactSecrets(`API Error (${response.status}): ${text.slice(0, 500)}`) : `API Error (${response.status}): ${text.slice(0, 500)}`));
     }
 
     const result = await response.json().catch(() => null);
@@ -7048,7 +7083,8 @@ async function generateImageGemini(prompt, style, refData, options = {}) {
     }
 
     if (!response) {
-        throw new Error(`API Error (${lastStatus || '?'}): ${lastText || 'All Gemini endpoints failed'}`);
+        const msg = `API Error (${lastStatus || '?'}): ${lastText || 'All Gemini endpoints failed'}`;
+        throw new Error(typeof redactSecrets === 'function' ? redactSecrets(msg) : msg);
     }
 
     const result = await response.json();
@@ -7338,7 +7374,7 @@ async function parseImageTags(text, options = {}) {
         let needsGeneration = false;
         const hasMarker = srcValue.includes('[IMG:GEN]') || srcValue.includes('[IMG:');
         const hasErrorImage = srcValue.includes('error.svg');
-        const hasPath = srcValue && srcValue.startsWith('/') && srcValue.length > 5;
+        const hasPath = srcValue && srcValue.startsWith('/') && !srcValue.startsWith('//') && srcValue.length > 5;
 
         if (hasErrorImage && !forceAll) { searchPos = imgEnd; continue; }
         if (forceAll) needsGeneration = true;
@@ -8160,10 +8196,21 @@ function bindPromptAppearance(panel) {
     });
 }
 
+function isSafeImageSrc(src) {
+    const url = String(src || '').trim();
+    if (!url || /[\x00-\x1f\x7f]/.test(url) || url.startsWith('//')) return false;
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(url)) return true;
+    if (/^blob:/i.test(url)) return true;
+    const pathOnly = url.split(/[?#]/)[0];
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) return false;
+    if (/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(pathOnly)) return false;
+    return true;
+}
+
 /** Saves a generated picture (same-origin path or data URL) under its own file name. */
 function downloadGeneratedImage(src) {
-    const url = String(src || '');
-    if (!url) return;
+    const url = String(src || '').trim();
+    if (!isSafeImageSrc(url)) return;
     const name = decodeURIComponent(url.split('?')[0].split('/').pop() || '') || `image_${Date.now()}.png`;
     const link = document.createElement('a');
     link.href = url;
@@ -8175,7 +8222,7 @@ function downloadGeneratedImage(src) {
 
 /** Full-screen preview of a generated picture with a download button. Esc, ✕ or a click beside the picture closes it. */
 function openImageViewer(src, caption = '') {
-    if (!src) return;
+    if (!isSafeImageSrc(src)) return;
     document.getElementById('iig-image-viewer')?.remove();
     const previousFocus = document.activeElement;
     const viewer = document.createElement('div');
@@ -8397,7 +8444,8 @@ function renderPromptPanel(panel, messageId) {
     const style = buildEffectiveStyle(state.tagStyle || '') || '';
     const negative = getActiveNegativePrompt() || '';
     const showFormat = !NOVELAI_API_TYPES.includes(settings.apiType);
-    const image = state.imagePath ? escapeHtml(state.imagePath) : '';
+    const safeImagePath = isSafeImageSrc(state.imagePath) ? state.imagePath : '';
+    const image = safeImagePath ? escapeHtml(safeImagePath) : '';
 
     panel.classList.add('iig-pp');
     panel.classList.toggle('has-image', Boolean(image));
@@ -8466,10 +8514,10 @@ function renderPromptPanel(panel, messageId) {
     setPromptPanelExpanded(panel, messageId, expanded);
     updatePromptPanelChrome(panel, messageId);
 
-    const openViewer = () => openImageViewer(state.imagePath, state.prompt);
+    const openViewer = () => openImageViewer(safeImagePath, state.prompt);
     panel.querySelector('.iig-pp-image-open')?.addEventListener('click', openViewer);
     panel.querySelector('.iig-pp-image-full')?.addEventListener('click', openViewer);
-    panel.querySelector('.iig-pp-image-download')?.addEventListener('click', () => downloadGeneratedImage(state.imagePath));
+    panel.querySelector('.iig-pp-image-download')?.addEventListener('click', () => downloadGeneratedImage(safeImagePath));
 
     panel.querySelectorAll('.iig-prompt-panel-toggle').forEach(button => button.addEventListener('click', () => {
         setPromptPanelExpanded(panel, messageId, !expandedPromptPanels.has(messageId));
@@ -8745,14 +8793,17 @@ function renderNpcList() {
 
         const outfitsHtml = npc.outfits.map(outfit => {
             const active = outfit.id === npc.activeOutfitId;
+            const safeImageData = typeof outfit.imageData === 'string' && /^[A-Za-z0-9+/=\s]+$/.test(outfit.imageData)
+                ? outfit.imageData.trim()
+                : '';
             return `
-                <div class="npc-outfit-card" data-npc-index="${i}" data-outfit-id="${outfit.id}" style="position:relative;width:72px;border:2px solid ${active ? '#ffb6c1' : 'rgba(255,255,255,0.08)'};border-radius:8px;overflow:hidden;cursor:pointer;background:rgba(255,255,255,0.02);">
+                <div class="npc-outfit-card" data-npc-index="${i}" data-outfit-id="${escapeHtml(outfit.id)}" style="position:relative;width:72px;border:2px solid ${active ? '#ffb6c1' : 'rgba(255,255,255,0.08)'};border-radius:8px;overflow:hidden;cursor:pointer;background:rgba(255,255,255,0.02);">
                     <div style="width:100%;height:72px;background:rgba(255,255,255,0.03);display:flex;align-items:center;justify-content:center;overflow:hidden;">
-                        ${outfit.imageData
-                            ? `<img src="data:image/png;base64,${outfit.imageData}" style="width:100%;height:100%;object-fit:cover;">`
+                        ${safeImageData
+                            ? `<img src="data:image/png;base64,${safeImageData}" style="width:100%;height:100%;object-fit:cover;">`
                             : `<i class="fa-solid fa-shirt" style="color:#666;"></i>`}
                     </div>
-                    <div style="padding:4px;font-size:11px;color:#fff;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${outfit.name}</div>
+                    <div style="padding:4px;font-size:11px;color:#fff;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(outfit.name)}</div>
                 </div>
             `;
         }).join('');
@@ -8773,7 +8824,7 @@ function renderNpcList() {
                 <label style="font-size:13px;color:#9a9292;display:block;margin-bottom:3px;">Описание внешности:</label>
                 <textarea class="text_pole npc-appearance-input" rows="3" style="width:100%;font-size:13px;resize:vertical;"
                     placeholder="Опишите внешность NPC..."
-                    data-npc-index="${i}">${npc.appearance || ''}</textarea>
+                    data-npc-index="${i}">${escapeHtml(npc.appearance || '')}</textarea>
                 <div style="display:flex;gap:6px;margin-top:4px;">
                     <div class="menu_button iig-npc-text-btn npc-appearance-generate" data-npc-index="${i}" style="font-size:13px;">
                         <i class="fa-solid fa-robot"></i> Сгенерировать
@@ -8800,21 +8851,21 @@ function renderNpcList() {
 
             ${activeNpcOutfit ? `
                 <div>
-                    <label style="font-size:13px;color:#9a9292;display:block;margin-bottom:3px;">Описание активного наряда: <b>${activeNpcOutfit.name}</b></label>
+                    <label style="font-size:13px;color:#9a9292;display:block;margin-bottom:3px;">Описание активного наряда: <b>${escapeHtml(activeNpcOutfit.name)}</b></label>
                     <textarea class="text_pole npc-outfit-description" rows="3" style="width:100%;font-size:13px;resize:vertical;"
-                        data-npc-index="${i}" data-outfit-id="${activeNpcOutfit.id}"
-                        placeholder="Введите описание наряда вручную или сгенерируйте...">${activeNpcOutfit.description || ''}</textarea>
+                        data-npc-index="${i}" data-outfit-id="${escapeHtml(activeNpcOutfit.id)}"
+                        placeholder="Введите описание наряда вручную или сгенерируйте...">${escapeHtml(activeNpcOutfit.description || '')}</textarea>
                     <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap;">
-                        <div class="menu_button iig-npc-text-btn npc-outfit-generate" data-npc-index="${i}" data-outfit-id="${activeNpcOutfit.id}" style="font-size:13px;">
+                        <div class="menu_button iig-npc-text-btn npc-outfit-generate" data-npc-index="${i}" data-outfit-id="${escapeHtml(activeNpcOutfit.id)}" style="font-size:13px;">
                             <i class="fa-solid fa-robot"></i> Сгенерировать
                         </div>
-                        <div class="menu_button iig-npc-text-btn npc-outfit-save" data-npc-index="${i}" data-outfit-id="${activeNpcOutfit.id}" style="font-size:13px;">
+                        <div class="menu_button iig-npc-text-btn npc-outfit-save" data-npc-index="${i}" data-outfit-id="${escapeHtml(activeNpcOutfit.id)}" style="font-size:13px;">
                             <i class="fa-solid fa-floppy-disk"></i> Сохранить
                         </div>
-                        <div class="menu_button iig-npc-text-btn npc-outfit-clear" data-npc-index="${i}" data-outfit-id="${activeNpcOutfit.id}" style="font-size:13px;">
+                        <div class="menu_button iig-npc-text-btn npc-outfit-clear" data-npc-index="${i}" data-outfit-id="${escapeHtml(activeNpcOutfit.id)}" style="font-size:13px;">
                             <i class="fa-solid fa-eraser"></i>
                         </div>
-                        <div class="menu_button iig-npc-text-btn npc-outfit-delete" data-npc-index="${i}" data-outfit-id="${activeNpcOutfit.id}" style="font-size:13px;color:#cc5555;">
+                        <div class="menu_button iig-npc-text-btn npc-outfit-delete" data-npc-index="${i}" data-outfit-id="${escapeHtml(activeNpcOutfit.id)}" style="font-size:13px;color:#cc5555;">
                             <i class="fa-solid fa-trash"></i>
                         </div>
                     </div>
@@ -10889,19 +10940,19 @@ function createSettingsUI(replaceTarget = null) {
 
                             <div class="flex-row ${['novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}" id="iig_endpoint_row">
                                 <label>Эндпоинт</label>
-                                <input type="text" id="iig_endpoint" class="text_pole flex1" value="${settings.endpoint || ''}" placeholder="${settings.apiType === 'naistera' ? 'https://naistera.org' : 'https://api.openai.com'}">
+                                <input type="text" id="iig_endpoint" class="text_pole flex1" value="${escapeHtml(settings.endpoint || '')}" placeholder="${settings.apiType === 'naistera' ? 'https://naistera.org' : 'https://api.openai.com'}">
                             </div>
 
                             <div class="flex-row ${['novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}" id="iig_api_key_row">
                                 <label>API ключ</label>
-                                <input type="password" id="iig_api_key" class="text_pole flex1" value="${settings.apiKey || ''}" placeholder="sk-...">
+                                <input type="password" id="iig_api_key" class="text_pole flex1" value="${escapeHtml(settings.apiKey || '')}" placeholder="sk-...">
                                 <div class="menu_button iig-key-toggle" id="iig_key_toggle"><i class="fa-solid fa-eye"></i></div>
                             </div>
 
                             <div class="flex-row ${['naistera', 'novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}" id="iig_standard_model_row">
                                 <label>Модель</label>
                                 <select id="iig_model" class="flex1">
-                                    ${settings.model ? `<option value="${settings.model}" selected>${settings.model}</option>` : '<option value="">Выберите модель</option>'}
+                                    ${settings.model ? `<option value="${escapeHtml(settings.model)}" selected>${escapeHtml(settings.model)}</option>` : '<option value="">Выберите модель</option>'}
                                 </select>
                                 <div class="menu_button iig-refresh-btn" id="iig_refresh_models" title="Обновить список моделей"><i class="fa-solid fa-arrows-rotate"></i></div>
                             </div>
@@ -11173,7 +11224,7 @@ function createSettingsUI(replaceTarget = null) {
                             <span>🎨 Стиль по умолчанию</span>
                         </div>
                         <div class="iig-collapsible-content">
-                            <textarea id="iig_default_style" class="text_pole" rows="3" placeholder="Стиль, добавляемый ко всем генерациям...">${settings.defaultStyle || ''}</textarea>
+                            <textarea id="iig_default_style" class="text_pole" rows="3" placeholder="Стиль, добавляемый ко всем генерациям...">${escapeHtml(settings.defaultStyle || '')}</textarea>
                             <p class="hint">Этот стиль будет добавлен к каждому промпту автоматически.</p>
                             <hr>
                             <div style="display:flex;align-items:center;gap:6px;margin:8px 0;">
@@ -11462,17 +11513,17 @@ function createSettingsUI(replaceTarget = null) {
                             <p class="hint">Отдельный API для генерации текстовых описаний одежды по картинке. Если не настроено, используется основной API.</p>
                             <div class="flex-row">
                                 <label>Эндпоинт</label>
-                                <input type="text" id="iig_wardrobe_desc_endpoint" class="text_pole flex1" value="${settings.wardrobeDescEndpoint || ''}" placeholder="Оставьте пустым для основного">
+                                <input type="text" id="iig_wardrobe_desc_endpoint" class="text_pole flex1" value="${escapeHtml(settings.wardrobeDescEndpoint || '')}" placeholder="Оставьте пустым для основного">
                             </div>
                             <div class="flex-row">
                                 <label>API ключ</label>
-                                <input type="password" id="iig_wardrobe_desc_api_key" class="text_pole flex1" value="${settings.wardrobeDescApiKey || ''}" placeholder="Оставьте пустым для основного">
+                                <input type="password" id="iig_wardrobe_desc_api_key" class="text_pole flex1" value="${escapeHtml(settings.wardrobeDescApiKey || '')}" placeholder="Оставьте пустым для основного">
                                 <div class="menu_button iig-key-toggle" id="iig_desc_key_toggle"><i class="fa-solid fa-eye"></i></div>
                             </div>
                             <div class="flex-row">
                                 <label>Модель</label>
                                 <select id="iig_wardrobe_desc_model" class="flex1">
-                                    ${settings.wardrobeDescModel ? `<option value="${settings.wardrobeDescModel}" selected>${settings.wardrobeDescModel}</option>` : '<option value="">Выберите модель</option>'}
+                                    ${settings.wardrobeDescModel ? `<option value="${escapeHtml(settings.wardrobeDescModel)}" selected>${escapeHtml(settings.wardrobeDescModel)}</option>` : '<option value="">Выберите модель</option>'}
                                 </select>
                                 <div class="menu_button iig-refresh-btn" id="iig_refresh_desc_models" title="Обновить"><i class="fa-solid fa-arrows-rotate"></i></div>
                             </div>
@@ -11505,16 +11556,16 @@ function createSettingsUI(replaceTarget = null) {
                             <p class="hint">Альтернативный API для генерации референсов тел и образов. В гардеробе можно переключаться между основным API и этим. Для AI-уточнения описаний используется модель промптов (раздел «Генерация промпта»).</p>
                             <div class="flex-row">
                                 <label>Эндпоинт</label>
-                                <input type="text" id="iig_refgen_endpoint" class="text_pole flex1" value="${settings.refGenEndpoint || ''}" placeholder="https://api.example.com/v1">
+                                <input type="text" id="iig_refgen_endpoint" class="text_pole flex1" value="${escapeHtml(settings.refGenEndpoint || '')}" placeholder="https://api.example.com/v1">
                             </div>
                             <div class="flex-row">
                                 <label>API ключ</label>
-                                <input type="password" id="iig_refgen_api_key" class="text_pole flex1" value="${settings.refGenApiKey || ''}">
+                                <input type="password" id="iig_refgen_api_key" class="text_pole flex1" value="${escapeHtml(settings.refGenApiKey || '')}">
                                 <div class="menu_button iig-key-toggle" id="iig_refgen_key_toggle"><i class="fa-solid fa-eye"></i></div>
                             </div>
                             <div class="flex-row">
                                 <label>Модель</label>
-                                <input type="text" id="iig_refgen_model" class="text_pole flex1" value="${settings.refGenModel || ''}" placeholder="gpt-4o">
+                                <input type="text" id="iig_refgen_model" class="text_pole flex1" value="${escapeHtml(settings.refGenModel || '')}" placeholder="gpt-4o">
                             </div>
                         </div>
                     </div>
@@ -13749,10 +13800,12 @@ function sanitizeImportedWardrobeItem(raw, kind) {
     }
     if (raw.cardVisual && typeof raw.cardVisual === 'object' && !Array.isArray(raw.cardVisual)) {
         item.cardVisual = {
-            kind: String(raw.cardVisual.kind || kind).slice(0, 32),
-            slug: String(raw.cardVisual.slug || '').slice(0, 64),
+            kind: sanitizeVisualSlug(raw.cardVisual.kind || kind) || kind,
+            slug: sanitizeVisualSlug(raw.cardVisual.slug),
             emoji: String(raw.cardVisual.emoji || '').slice(0, 12),
-            palette: Array.isArray(raw.cardVisual.palette) ? raw.cardVisual.palette.slice(0, 4).map(c => String(c || '').slice(0, 32)) : [],
+            palette: Array.isArray(raw.cardVisual.palette)
+                ? raw.cardVisual.palette.slice(0, 4).map((c, idx) => sanitizeHexColor(c, idx === 2 ? '#241a1e' : idx === 1 ? '#a8687a' : '#ffb6c1'))
+                : [],
             subtitle: String(raw.cardVisual.subtitle || '').slice(0, 80),
         };
     }
@@ -14043,10 +14096,10 @@ function createStudioBarButton() {
     const leftSendForm = document.getElementById('leftSendForm');
     const btn = document.createElement('div');
     btn.id = 'iig-studio-btn';
-    btn.title = 'Студия картинок';
+    btn.title = 'Студия картинок (haruspics)';
     btn.setAttribute('role', 'button');
     btn.setAttribute('tabindex', '0');
-    btn.setAttribute('aria-label', 'Студия картинок');
+    btn.setAttribute('aria-label', 'Студия картинок (haruspics)');
     btn.addEventListener('click', () => studioController?.toggle());
     btn.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -14079,7 +14132,7 @@ function updateStudioBarButtonVisibility() {
     const btn = iigStudioBtn || document.getElementById('iig-studio-btn');
     if (!btn) return;
     const settings = getSettings();
-    const visible = Boolean(settings.enabled && settings.studioButtonVisible !== false);
+    const visible = settings.studioButtonVisible !== false;
     btn.classList.toggle('hidden', !visible);
     btn.style.display = visible ? '' : 'none';
 }
@@ -14627,7 +14680,7 @@ async function rewriteStudioWithCustomApi({ system, user, model, maxTokens = 819
     });
     if (!response.ok) {
         const text = await response.text().catch(() => '');
-        throw new Error(`API ошибка (${response.status}): ${text.slice(0, 300)}`);
+        throw new Error(redactSecrets(`API ошибка (${response.status}): ${text.slice(0, 300)}`));
     }
     const result = await response.json();
     const answer = extractChatCompletionText(result, 'Студия');

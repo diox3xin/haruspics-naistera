@@ -1607,7 +1607,11 @@ function getFixedAppearances(text = '', settings = getSettings()) {
         for (const rpg of charProfile.rpgCharacters || []) if (namesAppearInPrompt([rpg.name], text)) add(rpg.name, rpg.appearance);
     }
     for (const npc of settings.npcReferences || []) {
-        if (npc?.enabled && npc.name && namesAppearInPrompt([npc.name, ...getNpcAliases(npc)], text)) add(npc.name, npc.appearance);
+        if (npc?.enabled && npc.name && namesAppearInPrompt([npc.name, ...getNpcAliases(npc)], text)) {
+            ensureNpcDefaults(npc);
+            const npcFormat = imageApiDescFormat(settings);
+            add(npc.name, pickDescription(npc.appearances, npcFormat, true) || npc.appearance);
+        }
     }
     return list;
 }
@@ -3924,7 +3928,10 @@ async function generateWardrobeDescription(itemId) {
 
 function ensureNpcDefaults(npc) {
     if (!npc) return;
+    // Keep both text and NovelAI tag descriptions; migrate the legacy single field without losing it.
+    npc.appearances = descriptionPair(npc.appearances, npc.appearance);
     if (!Object.hasOwn(npc, 'appearance')) npc.appearance = '';
+    if (!Object.hasOwn(npc, 'appearanceFormat')) npc.appearanceFormat = '';
     if (!Object.hasOwn(npc, 'outfit')) npc.outfit = '';
     if (!Array.isArray(npc.outfits)) npc.outfits = [];
     if (!Object.hasOwn(npc, 'activeOutfitId')) npc.activeOutfitId = null;
@@ -3974,16 +3981,15 @@ async function generateVisionDescriptionFromImage(imageData, promptText, format 
     return description;
 }
 
-async function generateNpcAppearanceDescription(npcIndex) {
+async function generateNpcAppearanceDescription(npcIndex, format = '') {
     const settings = getSettings();
     const npc = settings.npcReferences?.[npcIndex];
     if (!npc?.imageData) throw new Error('Сначала загрузите картинку NPC');
 
-    const format = getNpcDescFormat(settings);
-    const promptText = getVisionPrompt('appearance', settings, format);
-
-    const description = await generateVisionDescriptionFromImage(npc.imageData, promptText, format, 'appearance');
-    iigLog('INFO', `Generated NPC appearance for "${npc.name}": ${description.substring(0, 100)}...`);
+    const targetFormat = format === 'novelai' || format === 'banana' ? format : getNpcDescFormat(settings);
+    const promptText = getVisionPrompt('appearance', settings, targetFormat);
+    const description = await generateVisionDescriptionFromImage(npc.imageData, promptText, targetFormat, 'appearance');
+    iigLog('INFO', `Generated NPC appearance (${targetFormat}) for "${npc.name}": ${description.substring(0, 100)}...`);
     return description;
 }
 
@@ -8605,6 +8611,141 @@ async function onMessageReceived(messageId) {
 // UI: NPC LIST
 // ============================================================
 
+function openNpcFolderDialog() {
+    return openStyleDialog((dialog, finish) => {
+        dialog.innerHTML = `
+            <div class="iig-style-dialog-box">
+                <h4><i class="fa-solid fa-folder-plus"></i> Новая папка NPC</h4>
+                <label class="iig-style-dialog-field">
+                    <span>Название папки</span>
+                    <input type="text" class="text_pole" data-folder-name placeholder="Например: Ученики" maxlength="80">
+                </label>
+                <div class="iig-style-dialog-actions">
+                    <button type="button" class="menu_button" data-action="cancel">Отмена</button>
+                    <button type="button" class="menu_button iig-style-dialog-primary" data-action="create">Создать папку</button>
+                </div>
+            </div>`;
+        const input = dialog.querySelector('[data-folder-name]');
+        dialog.querySelector('[data-action="cancel"]').addEventListener('click', () => finish(null));
+        dialog.querySelector('[data-action="create"]').addEventListener('click', () => {
+            const name = input.value.trim();
+            if (!name) { toastr.warning('Введите название папки'); input.focus(); return; }
+            const settings = getSettings();
+            if (!Array.isArray(settings.npcFolders)) settings.npcFolders = [];
+            if (settings.npcFolders.some(folder => folder.name.toLowerCase() === name.toLowerCase())) {
+                toastr.warning('Папка с таким названием уже существует'); return;
+            }
+            settings.npcFolders.push({ id: 'npc_folder_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), name });
+            saveSettings();
+            finish(true);
+            renderNpcList();
+        });
+        input.focus();
+    });
+}
+
+function openNpcCreateDialog() {
+    return openStyleDialog((dialog, finish) => {
+        const settings = getSettings();
+        if (!Array.isArray(settings.npcFolders)) settings.npcFolders = [];
+        let imageData = null;
+        dialog.innerHTML = `
+            <div class="iig-style-dialog-box">
+                <h4><i class="fa-solid fa-user-plus"></i> Новый NPC</h4>
+                <label class="iig-style-dialog-field">
+                    <span>Имя персонажа</span>
+                    <input type="text" class="text_pole" data-field="name" placeholder="Имя NPC" maxlength="100">
+                </label>
+                <div class="iig-style-dialog-field">
+                    <span>Изображение</span>
+                    <div class="iig-npc-create-image">
+                        <img data-preview alt="Предпросмотр" hidden>
+                        <button type="button" class="menu_button" data-action="image"><i class="fa-solid fa-image"></i> Выбрать изображение</button>
+                        <small data-image-name>Изображение не выбрано</small>
+                    </div>
+                    <input type="file" accept="image/*" data-file hidden>
+                </div>
+                <label class="iig-style-dialog-field">
+                    <span>Папка</span>
+                    <select class="text_pole" data-field="folder">
+                        <option value="">Без папки</option>
+                        ${settings.npcFolders.map(folder => `<option value="${escapeHtml(folder.id)}">${escapeHtml(folder.name)}</option>`).join('')}
+                        <option value="__create__">＋ Создать новую папку…</option>
+                    </select>
+                </label>
+                <label class="iig-style-dialog-field" data-new-folder-wrap hidden>
+                    <span>Название новой папки</span>
+                    <input type="text" class="text_pole" data-field="new-folder" placeholder="Название папки" maxlength="80">
+                </label>
+                <div class="iig-style-dialog-actions">
+                    <button type="button" class="menu_button" data-action="cancel">Отмена</button>
+                    <button type="button" class="menu_button iig-style-dialog-primary" data-action="create"><i class="fa-solid fa-plus"></i> Создать NPC</button>
+                </div>
+            </div>`;
+        const nameInput = dialog.querySelector('[data-field="name"]');
+        const folderSelect = dialog.querySelector('[data-field="folder"]');
+        const newFolderWrap = dialog.querySelector('[data-new-folder-wrap]');
+        const newFolderInput = dialog.querySelector('[data-field="new-folder"]');
+        const fileInput = dialog.querySelector('[data-file]');
+        const preview = dialog.querySelector('[data-preview]');
+        const imageName = dialog.querySelector('[data-image-name]');
+        dialog.querySelector('[data-action="cancel"]').addEventListener('click', () => finish(null));
+        dialog.querySelector('[data-action="image"]').addEventListener('click', () => fileInput.click());
+        folderSelect.addEventListener('change', () => {
+            newFolderWrap.hidden = folderSelect.value !== '__create__';
+            if (folderSelect.value === '__create__') newFolderInput.focus();
+        });
+        fileInput.addEventListener('change', async () => {
+            const file = fileInput.files?.[0];
+            if (!file) return;
+            if (!file.type.startsWith('image/')) { toastr.warning('Выберите файл изображения'); return; }
+            try {
+                const raw = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+                    reader.onerror = () => reject(new Error('Не удалось прочитать изображение'));
+                    reader.readAsDataURL(file);
+                });
+                imageData = await resizeImageBase64(raw, 768);
+                preview.src = `data:image/jpeg;base64,${imageData}`;
+                preview.hidden = false;
+                imageName.textContent = file.name;
+            } catch (error) {
+                imageData = null;
+                toastr.error(error.message || 'Не удалось обработать изображение');
+            }
+        });
+        dialog.querySelector('[data-action="create"]').addEventListener('click', () => {
+            const name = nameInput.value.trim();
+            if (!name) { toastr.warning('Введите имя NPC'); nameInput.focus(); return; }
+            if (!Array.isArray(settings.npcReferences)) settings.npcReferences = [];
+            if (settings.npcReferences.some(npc => npc.name?.toLowerCase() === name.toLowerCase())) {
+                toastr.warning(`NPC "${name}" уже существует`); return;
+            }
+            let folderId = folderSelect.value;
+            if (folderId === '__create__') {
+                const folderName = newFolderInput.value.trim();
+                if (!folderName) { toastr.warning('Введите название новой папки'); newFolderInput.focus(); return; }
+                const duplicate = settings.npcFolders.find(folder => folder.name.toLowerCase() === folderName.toLowerCase());
+                if (duplicate) folderId = duplicate.id;
+                else {
+                    folderId = 'npc_folder_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+                    settings.npcFolders.push({ id: folderId, name: folderName });
+                }
+            }
+            settings.npcReferences.push({
+                name, imageData, enabled: true, appearance: '', outfit: '',
+                outfits: [], activeOutfitId: null, folderId: folderId || ''
+            });
+            saveSettings();
+            finish(true);
+            renderNpcList();
+            toastr.success(`NPC "${name}" добавлен`);
+        });
+        nameInput.focus();
+    });
+}
+
 function renderNpcList() {
     const settings = getSettings();
     const container = document.getElementById('iig_npc_list');
@@ -8617,16 +8758,7 @@ function renderNpcList() {
     const createFolderBtn = document.createElement('div');
     createFolderBtn.className = 'menu_button iig-npc-folder-create';
     createFolderBtn.innerHTML = '<i class="fa-solid fa-folder-plus"></i> Новая папка';
-    createFolderBtn.addEventListener('click', () => {
-        const name = prompt('Название папки:')?.trim();
-        if (!name) return;
-        if (settings.npcFolders.some(folder => folder.name.toLowerCase() === name.toLowerCase())) {
-            toastr.warning('Папка с таким названием уже существует');
-            return;
-        }
-        settings.npcFolders.push({ id: 'npc_folder_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), name });
-        saveSettings(); renderNpcList();
-    });
+    createFolderBtn.addEventListener('click', () => openNpcFolderDialog());
     const count = document.createElement('small');
     count.style.cssText = 'margin-left:auto;color:#888;font-size:10px;';
     count.textContent = `${settings.npcReferences?.length || 0} NPC`;
@@ -8637,7 +8769,7 @@ function renderNpcList() {
         section.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
         const header = document.createElement('div');
         header.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
-        const toggle = document.createElement('div'); toggle.className = 'menu_button';
+        const toggle = document.createElement('div'); toggle.className = 'menu_button iig-npc-icon-btn';
         const body = document.createElement('div');
         const collapsed = settings.npcFolderCollapsed[folder.id] === true;
         body.style.display = collapsed ? 'none' : 'block';
@@ -8646,7 +8778,7 @@ function renderNpcList() {
         const title = document.createElement('strong'); title.textContent = folder.name;
         title.style.cssText = 'flex:1;min-width:0;color:#e8e0e0;font-size:12px;';
         const folderCount = document.createElement('small'); folderCount.style.cssText = 'color:#888;font-size:10px;';
-        const rename = document.createElement('div'); rename.className = 'menu_button'; rename.title = 'Переименовать папку';
+        const rename = document.createElement('div'); rename.className = 'menu_button iig-npc-icon-btn'; rename.title = 'Переименовать папку';
         rename.innerHTML = '<i class="fa-solid fa-pen"></i>';
         rename.addEventListener('click', () => {
             const name = prompt('Новое название папки:', folder.name)?.trim();
@@ -8654,7 +8786,7 @@ function renderNpcList() {
             if (settings.npcFolders.some(item => item.id !== folder.id && item.name.toLowerCase() === name.toLowerCase())) { toastr.warning('Папка с таким названием уже существует'); return; }
             folder.name = name; saveSettings(); renderNpcList();
         });
-        const remove = document.createElement('div'); remove.className = 'menu_button';
+        const remove = document.createElement('div'); remove.className = 'menu_button iig-npc-icon-btn';
         remove.title = 'Удалить папку (NPC останутся без папки)'; remove.style.color = '#cc7777';
         remove.innerHTML = '<i class="fa-solid fa-trash"></i>';
         remove.addEventListener('click', () => {
@@ -8669,7 +8801,7 @@ function renderNpcList() {
     const unfiledSection = document.createElement('div'); unfiledSection.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
     const unfiledHeader = document.createElement('div');
     unfiledHeader.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
-    const unfiledToggle = document.createElement('div'); unfiledToggle.className = 'menu_button';
+    const unfiledToggle = document.createElement('div'); unfiledToggle.className = 'menu_button iig-npc-icon-btn';
     const unfiledCollapsed = settings.npcUnfiledCollapsed === true;
     const unfiledBody = document.createElement('div'); unfiledBody.style.display = unfiledCollapsed ? 'none' : 'block';
     unfiledToggle.innerHTML = `<i class="fa-solid ${unfiledCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>`;
@@ -8764,13 +8896,13 @@ function renderNpcList() {
         folderSelect.addEventListener('change', () => { npc.folderId = folderSelect.value || ''; saveSettings(); renderNpcList(); });
 
         const expandBtn = document.createElement('div');
-        expandBtn.className = 'menu_button';
+        expandBtn.className = 'menu_button iig-npc-icon-btn';
         expandBtn.title = 'Развернуть/свернуть';
         expandBtn.innerHTML = '<i class="fa-solid fa-chevron-down"></i>';
         expandBtn.dataset.expanded = 'false';
 
         const deleteBtn = document.createElement('div');
-        deleteBtn.className = 'menu_button';
+        deleteBtn.className = 'menu_button iig-npc-icon-btn';
         deleteBtn.title = 'Удалить NPC';
         deleteBtn.innerHTML = '<i class="fa-solid fa-trash"></i>';
         deleteBtn.style.color = '#cc5555';
@@ -8822,12 +8954,16 @@ function renderNpcList() {
             </div>
             <div style="margin-bottom:8px;">
                 <label style="font-size:13px;color:#9a9292;display:block;margin-bottom:3px;">Описание внешности:</label>
+                <div class="iig-npc-appearance-format" style="display:flex;gap:6px;margin:0 0 5px;">
+                    <button type="button" class="menu_button iig-npc-text-btn npc-appearance-format" data-format="banana" style="font-size:11px;opacity:${(npc.appearanceFormat || getNpcDescFormat(settings)) === 'banana' ? '1' : '.55'};">Текст · Banana</button>
+                    <button type="button" class="menu_button npc-appearance-format" data-format="novelai" style="font-size:11px;opacity:${(npc.appearanceFormat || getNpcDescFormat(settings)) === 'novelai' ? '1' : '.55'};">Теги · NovelAI</button>
+                </div>
                 <textarea class="text_pole npc-appearance-input" rows="3" style="width:100%;font-size:13px;resize:vertical;"
                     placeholder="Опишите внешность NPC..."
-                    data-npc-index="${i}">${escapeHtml(npc.appearance || '')}</textarea>
-                <div style="display:flex;gap:6px;margin-top:4px;">
+                    data-npc-index="${i}">${escapeHtml(pickDescription(npc.appearances, npc.appearanceFormat || getNpcDescFormat(settings), true) || npc.appearance || '')}</textarea>
+                <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap;">
                     <div class="menu_button iig-npc-text-btn npc-appearance-generate" data-npc-index="${i}" style="font-size:13px;">
-                        <i class="fa-solid fa-robot"></i> Сгенерировать
+                        <i class="fa-solid fa-eye"></i> Описать по фото
                     </div>
                     <div class="menu_button iig-npc-text-btn npc-appearance-save" data-npc-index="${i}" style="font-size:13px;">
                         <i class="fa-solid fa-floppy-disk"></i> Сохранить
@@ -8901,15 +9037,37 @@ function renderNpcList() {
             });
         });
 
-        detailsPanel.querySelector('.npc-appearance-input')?.addEventListener('blur', (e) => {
-            const idx = parseInt(e.target.dataset.npcIndex);
-            settings.npcReferences[idx].appearance = e.target.value;
+        const npcAppearanceFormat = () => {
+            ensureNpcDefaults(npc);
+            return npc.appearanceFormat || getNpcDescFormat(settings);
+        };
+        const npcAppearanceInput = detailsPanel.querySelector('.npc-appearance-input');
+        detailsPanel.querySelectorAll('.npc-appearance-format').forEach(button => button.addEventListener('click', () => {
+            const nextFormat = button.dataset.format === 'novelai' ? 'novelai' : 'banana';
+            const currentFormat = npcAppearanceFormat();
+            if (npcAppearanceInput) {
+                npc.appearances[currentFormat] = npcAppearanceInput.value;
+                npc.appearance = pickDescription(npc.appearances, imageApiDescFormat(settings), true);
+            }
+            npc.appearanceFormat = nextFormat;
+            if (npcAppearanceInput) npcAppearanceInput.value = pickDescription(npc.appearances, nextFormat, true);
+            detailsPanel.querySelectorAll('.npc-appearance-format').forEach(item => {
+                item.style.opacity = item.dataset.format === nextFormat ? '1' : '.55';
+            });
+            saveSettings();
+        }));
+        npcAppearanceInput?.addEventListener('blur', (e) => {
+            const format = npcAppearanceFormat();
+            npc.appearances[format] = e.target.value;
+            npc.appearance = pickDescription(npc.appearances, imageApiDescFormat(settings), true);
             saveSettings();
         });
 
         detailsPanel.querySelector('.npc-appearance-save')?.addEventListener('click', () => {
             const textarea = detailsPanel.querySelector('.npc-appearance-input');
-            settings.npcReferences[i].appearance = textarea.value;
+            const format = npcAppearanceFormat();
+            npc.appearances[format] = textarea?.value || '';
+            npc.appearance = pickDescription(npc.appearances, imageApiDescFormat(settings), true);
             saveSettings();
             toastr.success('Описание внешности сохранено');
         });
@@ -8928,9 +9086,11 @@ function renderNpcList() {
             }
 
             try {
-                const desc = await generateNpcAppearanceDescription(i);
+                const format = npcAppearanceFormat();
+                const desc = await generateNpcAppearanceDescription(i, format);
                 textarea.value = desc;
-                settings.npcReferences[i].appearance = desc;
+                npc.appearances[format] = desc;
+                npc.appearance = pickDescription(npc.appearances, imageApiDescFormat(settings), true);
                 saveSettings();
                 if (statusEl) {
                     statusEl.textContent = 'Описание внешности сгенерировано!';
@@ -11583,8 +11743,7 @@ function createSettingsUI(replaceTarget = null) {
                                 <div class="iig-profiles-describe-controls">${describeFormatSelectHtml('iig_npc_desc_format', 'iig-npc-desc-format', getNpcDescFormat(settings))}</div>
                             </div>
                             <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
-                                <input type="text" id="iig_npc_new_name" class="text_pole flex1" placeholder="Имя NPC...">
-                                <div class="menu_button" id="iig_npc_add"><i class="fa-solid fa-plus"></i> Добавить</div>
+                                <button type="button" class="menu_button" id="iig_npc_add"><i class="fa-solid fa-plus"></i> Добавить NPC</button>
                             </div>
                             <div id="iig_npc_list"></div>
                         </div>
@@ -12347,32 +12506,9 @@ function bindSettingsEvents() {
     });
 
     // NPC
-    document.getElementById('iig_npc_add')?.addEventListener('click', () => {
-        const nameInput = document.getElementById('iig_npc_new_name');
-        const name = nameInput?.value?.trim();
-        if (!name) { toastr.warning('Введите имя NPC'); return; }
-        if (!settings.npcReferences) settings.npcReferences = [];
-        if (settings.npcReferences.some(n => n.name.toLowerCase() === name.toLowerCase())) {
-            toastr.warning(`NPC "${name}" уже существует`); return;
-        }
-        settings.npcReferences.push({
-            name,
-            imageData: null,
-            enabled: true,
-            appearance: '',
-            outfit: '',
-            outfits: [],
-            activeOutfitId: null,
-            folderId: ''
-        });
+    document.getElementById('iig_npc_add')?.addEventListener('click', () => openNpcCreateDialog());
 
-        saveSettings();
-        nameInput.value = '';
-        renderNpcList();
-        toastr.success(`NPC "${name}" добавлен. Загрузите картинку!`);
-    });
-
-        // ===== PRESETS =====
+    // ===== PRESETS =====
     const syncApiPresetUI = () => {
         const s = getSettings();
         const endpointEl = document.getElementById('iig_endpoint');
@@ -12562,7 +12698,15 @@ let iigCurrentWardrobeTab = 'char';
 // «Одежда» / «Причёски» / «Макияж» / «Аксессуары» inside the bot / user tab of the wardrobe window.
 let iigWardrobeKind = 'outfit';
 const iigSelectedAccessoryId = { char: null, user: null };
-let iigWardrobeFilter = { category: 'all', search: '', tag: '', favOnly: false };
+let iigWardrobeFilter = { category: 'all', search: '', favOnly: false };
+// Hashtag filters are isolated per wardrobe target (bot, user, and each RPG character).
+const iigWardrobeTagFilters = Object.create(null);
+function getWardrobeTagFilter(target) {
+    return iigWardrobeTagFilters[String(target || 'char')] || '';
+}
+function setWardrobeTagFilter(target, tag) {
+    iigWardrobeTagFilters[String(target || 'char')] = String(tag || '');
+}
 /** «Выбрать несколько» in the outfit list: ticked outfit ids of one tab. */
 const iigWardrobeSelection = { active: false, target: '', ids: new Set() };
 let iigRefGenState = {
@@ -12785,9 +12929,9 @@ function renderQuickWardrobeList() {
     const tagsVisible = settings.wardrobeTagsVisible !== false;
     const allTags = collectWardrobeTags(allItems);
     // A tag that no outfit of this tab has any more (deleted / renamed) stops filtering.
-    if (iigWardrobeFilter.tag && !allTags.some(tag => tag.toLowerCase() === iigWardrobeFilter.tag.toLowerCase())) iigWardrobeFilter.tag = '';
+    if (getWardrobeTagFilter(target) && !allTags.some(tag => tag.toLowerCase() === getWardrobeTagFilter(target).toLowerCase())) setWardrobeTagFilter(target, '');
     const sort = Object.hasOwn(WARDROBE_SORTS, settings.wardrobeSort) ? settings.wardrobeSort : 'added';
-    const items = sortWardrobeItems(filterWardrobeItems(allItems, tagsVisible ? iigWardrobeFilter : { ...iigWardrobeFilter, tag: '' }), sort);
+    const items = sortWardrobeItems(filterWardrobeItems(allItems, tagsVisible ? { ...iigWardrobeFilter, tag: getWardrobeTagFilter(target) } : { ...iigWardrobeFilter, tag: '' }), sort);
     const imgSrc = itemImageSrc;
     const selection = iigWardrobeSelection;
     if (selection.active && selection.target !== target) { selection.active = false; selection.ids.clear(); }
@@ -12830,8 +12974,8 @@ function renderQuickWardrobeList() {
         </div>
         ${tagsVisible && allTags.length ? `
         <div class="iig-wardrobe-tagbar" role="group" aria-label="Фильтр по тегу">
-            <button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag ? '' : ' is-active'}" data-tag="" aria-pressed="${!iigWardrobeFilter.tag}">все</button>
-            ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase()}">#${escapeHtml(tag)}</button>`).join('')}
+            <button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${getWardrobeTagFilter(target) ? '' : ' is-active'}" data-tag="" aria-pressed="${!getWardrobeTagFilter(target)}">все</button>
+            ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase()}">#${escapeHtml(tag)}</button>`).join('')}
         </div>` : ''}`;
 
     const body = items.length === 0
@@ -12919,7 +13063,7 @@ function renderQuickWardrobeList() {
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
     bindWardrobeKindSwitch(content);
-    bindWardrobeToolbar(content);
+    bindWardrobeToolbar(content, target);
     bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
         setWardrobeDescFormat(format);
         renderQuickWardrobeList();
@@ -13049,7 +13193,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
     bindWardrobeKindSwitch(content);
-    bindWardrobeToolbar(content);
+    bindWardrobeToolbar(content, target);
     bindWardrobeDockToggle(content);
     bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
         setWardrobeDescFormat(format);
@@ -13227,7 +13371,7 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
     bindWardrobeKindSwitch(content);
-    bindWardrobeToolbar(content);
+    bindWardrobeToolbar(content, target);
     bindWardrobeDockToggle(content);
     bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
         setWardrobeDescFormat(format);
@@ -13372,7 +13516,7 @@ function bindWardrobeAdd(container, target) {
         const result = await openTextWardrobeItemDialog('outfit');
         if (!result) return;
         const category = iigWardrobeFilter.category in WARDROBE_CATEGORIES ? iigWardrobeFilter.category : 'full';
-        const tags = getSettings().wardrobeTagsVisible !== false && iigWardrobeFilter.tag ? [iigWardrobeFilter.tag] : [];
+        const tags = getSettings().wardrobeTagsVisible !== false && getWardrobeTagFilter(target) ? [getWardrobeTagFilter(target)] : [];
         const added = addWardrobeItem(result.name, null, target, category, result.cardVisual ? { cardVisual: result.cardVisual } : {});
         added.tags = [...tags];
         if (result.description) updateWardrobeItemDescription(added.id, result.description);
@@ -13390,7 +13534,7 @@ function bindWardrobeAdd(container, target) {
         if (!files.length) return;
         const category = iigWardrobeFilter.category in WARDROBE_CATEGORIES ? iigWardrobeFilter.category : 'full';
         // The tag being filtered goes onto the new outfits, so they stay in view.
-        const tags = getSettings().wardrobeTagsVisible !== false && iigWardrobeFilter.tag ? [iigWardrobeFilter.tag] : [];
+        const tags = getSettings().wardrobeTagsVisible !== false && getWardrobeTagFilter(target) ? [getWardrobeTagFilter(target)] : [];
         const added = [];
         try {
             for (const file of files) {
@@ -13453,7 +13597,7 @@ function sortWardrobeItems(items, sort = 'added') {
         .map(entry => entry.item);
 }
 
-function bindWardrobeToolbar(container) {
+function bindWardrobeToolbar(container, target) {
     const search = container.querySelector('.iig-wardrobe-search');
     search?.addEventListener('input', event => {
         iigWardrobeFilter.search = event.target.value;
@@ -13500,7 +13644,7 @@ function bindWardrobeToolbar(container) {
     container.querySelectorAll('.iig-wardrobe-tag-filter').forEach(button => {
         button.addEventListener('click', () => {
             const tag = button.dataset.tag || '';
-            iigWardrobeFilter.tag = iigWardrobeFilter.tag.toLowerCase() === tag.toLowerCase() ? '' : tag;
+            setWardrobeTagFilter(target, getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase() ? '' : tag);
             renderQuickWardrobeList();
         });
     });

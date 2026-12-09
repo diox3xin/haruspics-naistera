@@ -80,7 +80,7 @@ test('Finding 2: NPC panel and settings form escape dynamic strings with escapeH
 
     assert.match(npcBlock, /escapeHtml\(outfit\.id\)/);
     assert.match(npcBlock, /escapeHtml\(outfit\.name\)/);
-    assert.match(npcBlock, /escapeHtml\(npc\.appearance \|\| ''\)/);
+    assert.match(npcBlock, /escapeHtml\([^\n]*npc\.appearance \|\| ''\)/);
     assert.match(npcBlock, /escapeHtml\(activeNpcOutfit\.name\)/);
     assert.match(npcBlock, /escapeHtml\(activeNpcOutfit\.id\)/);
     assert.match(npcBlock, /escapeHtml\(activeNpcOutfit\.description \|\| ''\)/);

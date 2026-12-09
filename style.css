@@ -615,12 +615,50 @@ body.iig-mode-inline .mes_text .iig-image-wrapper {
 
 /* ---- NPC LIST ---- */
 
-#iig_npc_list .menu_button {
-    width: 28px;
-    height: 28px;
+/* Only icon controls are square. Text controls keep their natural width. */
+#iig_npc_list .menu_button.iig-npc-icon-btn {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
     padding: 0;
-    flex-shrink: 0;
+    flex: 0 0 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    font-size: 14px;
+}
+#iig_npc_list .iig-npc-folder-create,
+#iig_npc_list .iig-npc-text-btn {
+    width: auto;
+    min-width: 0;
+    min-height: 36px;
+    height: auto;
+    padding: 7px 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    box-sizing: border-box;
     font-size: 13px;
+    line-height: 1.25;
+    white-space: normal;
+    text-align: center;
+}
+#iig_npc_list .iig-npc-folder-create,
+#iig_npc_list .iig-npc-text-btn { flex: 0 1 auto; }
+#iig_npc_list .iig-npc-icon-btn i,
+#iig_npc_list .iig-npc-text-btn i { flex: 0 0 auto; }
+#iig_npc_list .iig-npc-appearance-format { flex-wrap: wrap; }
+#iig_npc_list .iig-names-row,
+#iig_npc_list .iig-npc-appearance-format { min-width: 0; }
+@media (max-width: 600px) {
+    #iig_npc_list .iig-npc-text-btn,
+    #iig_npc_list .iig-npc-folder-create {
+        min-height: 38px;
+        padding: 8px 10px;
+    }
 }
 
 /* ---- WARDROBE DESCRIPTION PANEL ---- */
@@ -2874,4 +2912,34 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
     border-color: var(--iig-accent) !important;
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--iig-accent) 45%, transparent);
     background: rgba(255, 182, 193, 0.14);
+}
+
+/* NPC creation dialog */
+.iig-npc-create-image {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px;
+    border: 1px dashed rgba(255,255,255,.2);
+    border-radius: 8px;
+    background: rgba(255,255,255,.025);
+}
+
+.iig-npc-create-image img {
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 7px;
+}
+
+.iig-npc-create-image small {
+    color: #999;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+.iig-style-dialog-field [data-field="folder"] {
+    width: 100%;
+    box-sizing: border-box;
 }

@@ -4797,7 +4797,7 @@ function closeFaqHints() {
 let faqEscBound = false;
 
 function initFaqButtons() {
-    document.querySelectorAll('#extensions_settings .iig-collapsible-header').forEach(header => {
+    document.querySelectorAll('#extensions_settings .iig-collapsible-header, #iig-fusion-overlay .iig-collapsible-header').forEach(header => {
         const section = header.closest('.iig-collapsible');
         const sectionId = section?.dataset.sectionId;
         // «?» for every section with hints: FAQ lines or its own hint texts, which stay hidden until it is pressed.
@@ -4944,7 +4944,7 @@ function organizeSettingsTabs() {
 }
 
 function applySettingsTabs() {
-    const root = document.querySelector('#iig_settings_root');
+    const root = document.querySelector('#iig-fusion-overlay') || document.querySelector('#iig_settings_root');
     if (!root) return;
     const state = getSettingsUiState();
     const setActive = (button, active) => {
@@ -4973,6 +4973,7 @@ function applySettingsTabs() {
             section.hidden = known ? !visible.has(section.dataset.sectionId) : false;
         });
     }
+    refreshFusionWindowHeader(root);
 }
 
 // ============================================================
@@ -11026,19 +11027,156 @@ function bindRpgCharacterEvents(container, charProfile) {
     });
 }
 
+
+let fusionPreviousFocus = null;
+
+const FUSION_TAB_DESCRIPTIONS = Object.freeze({
+    main: 'Провайдеры, параметры генерации и системные настройки.',
+    people: 'Профили персонажей, NPC и инструменты создания референсов.',
+    prompt: 'Шаблоны промптов, визуальные стили и негативные подсказки.',
+    wardrobe: 'Одежда, причёски, макияж и аксессуары персонажей.',
+});
+
+function refreshFusionWindowHeader(root = document.getElementById('iig-fusion-overlay')) {
+    if (!root) return;
+    const state = getSettingsUiState();
+    const tab = SETTINGS_TABS.find(item => item.id === state.tab) || SETTINGS_TABS[0];
+    const sub = tab.subs.find(item => item.id === state.sub[tab.id]) || tab.subs[0];
+    const title = root.querySelector('#iig-fusion-page-title');
+    const description = root.querySelector('#iig-fusion-page-description');
+    if (title) title.textContent = sub?.label || tab.label;
+    if (description) description.textContent = FUSION_TAB_DESCRIPTIONS[tab.id] || 'Настройки Haruspics Fusion.';
+}
+
+function openFusionWindow(tabId = null, subId = null) {
+    const overlay = document.getElementById('iig-fusion-overlay');
+    if (!overlay) return false;
+
+    const state = getSettingsUiState();
+    if (tabId && SETTINGS_TABS.some(tab => tab.id === tabId)) {
+        state.tab = tabId;
+        if (subId && SETTINGS_TABS.find(tab => tab.id === tabId)?.subs.some(sub => sub.id === subId)) {
+            state.sub[tabId] = subId;
+        }
+    }
+    applySettingsTabs();
+    saveSettings();
+
+    fusionPreviousFocus = document.activeElement;
+    overlay.hidden = false;
+    document.body.classList.add('iig-fusion-window-open');
+    const closeButton = overlay.querySelector('.iig-fusion-close');
+    closeButton?.focus({ preventScroll: true });
+    return true;
+}
+
+function closeFusionWindow() {
+    const overlay = document.getElementById('iig-fusion-overlay');
+    if (!overlay || overlay.hidden) return;
+    overlay.hidden = true;
+    document.body.classList.remove('iig-fusion-window-open');
+    const focusTarget = fusionPreviousFocus?.isConnected
+        ? fusionPreviousFocus
+        : document.getElementById('iig_open_fusion_btn');
+    fusionPreviousFocus = null;
+    focusTarget?.focus?.({ preventScroll: true });
+}
+
+function mountFusionApplication(settingsRoot) {
+    if (!settingsRoot) return null;
+    document.getElementById('iig-fusion-overlay')?.remove();
+    document.body.classList.remove('iig-fusion-window-open');
+
+    const source = settingsRoot.querySelector('.iig-fusion-source');
+    if (!source) return null;
+    const nav = source.querySelector('.iig-settings-tabs');
+    const panes = source.querySelector('.iig-settings-panes');
+    if (!nav || !panes) return null;
+
+    const enableLabel = source.querySelector('#iig_enabled')?.closest('label');
+    const presetBar = source.querySelector('.iig-full-presets-bar');
+    const overlay = document.createElement('div');
+    overlay.id = 'iig-fusion-overlay';
+    overlay.className = 'iig-settings iig-fusion-overlay';
+    overlay.hidden = true;
+    overlay.innerHTML = `
+        <section class="iig-fusion-window" role="dialog" aria-modal="true" aria-labelledby="iig-fusion-brand-title">
+            <header class="iig-fusion-header">
+                <div class="iig-fusion-brand">
+                    <span class="iig-fusion-brand-mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span>
+                    <span class="iig-fusion-brand-copy"><strong id="iig-fusion-brand-title">HARUSPICS FUSION</strong><small>CREATIVE WORKSPACE <b>2.0</b></small></span>
+                </div>
+                <div class="iig-fusion-header-actions">
+                    <div class="iig-fusion-enable-host"></div>
+                    <button type="button" class="iig-fusion-close" title="Закрыть рабочее пространство" aria-label="Закрыть"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                </div>
+            </header>
+            <div class="iig-fusion-body">
+                <aside class="iig-fusion-sidebar" aria-label="Навигация Haruspics Fusion">
+                    <div class="iig-fusion-sidebar-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+                    <div class="iig-fusion-nav-host"></div>
+                    <div class="iig-fusion-sidebar-footer"><span class="iig-fusion-status-dot"></span><span><strong>Локальная конфигурация</strong><small>Настройки сохраняются автоматически</small></span></div>
+                </aside>
+                <main class="iig-fusion-main">
+                    <div class="iig-fusion-main-heading">
+                        <div><span class="iig-fusion-kicker">HARUSPICS / WORKSPACE</span><h1 id="iig-fusion-page-title">Основное</h1><p id="iig-fusion-page-description"></p></div>
+                        <div class="iig-fusion-main-mark" aria-hidden="true">02</div>
+                    </div>
+                    <div class="iig-fusion-preset-host"></div>
+                    <div class="iig-fusion-pane-host"></div>
+                </main>
+            </div>
+        </section>`;
+
+    document.body.appendChild(overlay);
+    overlay.querySelector('.iig-fusion-nav-host').appendChild(nav);
+    overlay.querySelector('.iig-fusion-pane-host').appendChild(panes);
+    if (enableLabel) {
+        enableLabel.classList.add('iig-fusion-enable-control');
+        enableLabel.removeAttribute('style');
+        const labelText = enableLabel.querySelector('span');
+        if (labelText) labelText.textContent = 'Генерация включена';
+        overlay.querySelector('.iig-fusion-enable-host').appendChild(enableLabel);
+    }
+    if (presetBar) overlay.querySelector('.iig-fusion-preset-host').appendChild(presetBar);
+
+    source.hidden = true;
+    settingsRoot.dataset.fusionMounted = 'true';
+
+    settingsRoot.querySelector('#iig_open_fusion_btn')?.addEventListener('click', () => openFusionWindow());
+    overlay.querySelector('.iig-fusion-close')?.addEventListener('click', closeFusionWindow);
+    overlay.addEventListener('click', event => {
+        if (event.target === overlay) closeFusionWindow();
+    });
+    overlay.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        if (event.target.closest('dialog[open], .iig-studio-dialog-backdrop, #iig-wardrobe-modal-overlay')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeFusionWindow();
+    });
+
+    applySettingsTabs();
+    refreshFusionWindowHeader(overlay);
+    return overlay;
+}
+
 function createSettingsUI(replaceTarget = null) {
+    document.getElementById('iig-fusion-overlay')?.remove();
+    document.body.classList.remove('iig-fusion-window-open');
     const settings = getSettings();
     const container = document.getElementById('extensions_settings');
     if (!container) return;
 
     const html = `
         <div class="iig-settings" id="iig_settings_root">
-            <div class="inline-drawer">
-                <div class="inline-drawer-toggle inline-drawer-header">
-                    <b>🎨 Inline Image Generation v3.0</b>
-                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-                </div>
-                <div class="inline-drawer-content">
+            <div class="inline-drawer iig-fusion-launcher-wrap">
+                <button type="button" class="iig-fusion-launcher" id="iig_open_fusion_btn" aria-haspopup="dialog" aria-controls="iig-fusion-overlay">
+                    <span class="iig-fusion-launcher-mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span>
+                    <span class="iig-fusion-launcher-copy"><strong>Haruspics Fusion <b>2.0</b></strong><small>Открыть рабочее пространство</small></span>
+                    <span class="iig-fusion-launcher-arrow"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></span>
+                </button>
+                <div class="inline-drawer-content iig-fusion-source">
 
                     <!-- Enable toggle -->
                     <label class="checkbox_label" style="margin-bottom:10px;">
@@ -11849,9 +11987,10 @@ function createSettingsUI(replaceTarget = null) {
         container.insertAdjacentHTML('beforeend', html);
     }
 
+    organizeSettingsTabs();
+    mountFusionApplication(document.getElementById('iig_settings_root'));
     bindSettingsEvents();
     bindFullPresetEvents();
-    organizeSettingsTabs();
     initCollapsibleSections();
     initFaqButtons();
     updateCharAvatarPreview();
@@ -14442,23 +14581,7 @@ function updateStudioBarButtonVisibility() {
 
 function openExtensionApiSettingsPanel() {
     try {
-        const extDrawer = document.getElementById('rm_extensions_block');
-        if (extDrawer && !extDrawer.classList.contains('openDrawer')) {
-            document.getElementById('extensions-settings-button')?.click();
-        }
-        const root = document.getElementById('iig_settings_root');
-        if (root) {
-            const content = root.querySelector('.inline-drawer-content');
-            const toggle = root.querySelector('.inline-drawer-toggle');
-            if (content && toggle && window.getComputedStyle(content).display === 'none') {
-                toggle.click();
-            }
-            const mainTab = root.querySelector('.iig-settings-tabs [data-id="main"]');
-            mainTab?.click();
-            const apiSub = root.querySelector('.iig-settings-subtabs [data-id="api"]');
-            apiSub?.click();
-            root.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
+        openFusionWindow('main', 'api');
     } catch (error) {
         iigLog('WARN', `Cannot open settings panel: ${error?.message || error}`);
     }

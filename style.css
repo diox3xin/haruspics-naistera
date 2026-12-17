@@ -4153,3 +4153,92 @@ body.iig-fusion-window-open { overflow: hidden !important; }
     .iig-fusion-secondary-action { flex: 1 1 100%; }
     .iig-fusion-home-card { padding: 15px; }
 }
+
+
+/* Fusion 2.0 — mobile entry point and reliable page scrolling */
+.iig-fusion-mobile-launcher { display: none; }
+.iig-fusion-main {
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    scrollbar-width: thin;
+}
+.iig-fusion-pane-host {
+    flex: 0 0 auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
+}
+.iig-fusion-sidebar {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+}
+.iig-fusion-overlay {
+    height: 100vh;
+    height: 100dvh;
+}
+.iig-fusion-window {
+    height: min(1080px, calc(100vh - 28px));
+    height: min(1080px, calc(100dvh - 28px));
+}
+@media (max-width: 900px), (pointer: coarse) {
+    .iig-fusion-top-launcher { display: none !important; }
+    .iig-fusion-mobile-launcher {
+        position: fixed;
+        z-index: 2147482000;
+        right: calc(14px + env(safe-area-inset-right, 0px));
+        bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        min-width: 94px;
+        min-height: 54px;
+        padding: 0 17px;
+        border: 1px solid rgba(211,190,255,.52);
+        border-radius: 999px;
+        background: linear-gradient(135deg, #9b79d4, #654995);
+        color: #fff;
+        box-shadow: 0 9px 28px rgba(0,0,0,.4), 0 0 22px rgba(151,116,218,.22);
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: .02em;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .iig-fusion-mobile-launcher i { font-size: 16px; }
+    .iig-fusion-mobile-launcher:active { transform: scale(.97); }
+    body.iig-fusion-window-open .iig-fusion-mobile-launcher { display: none !important; }
+    .iig-fusion-window {
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        min-width: 0;
+        min-height: 0;
+    }
+    .iig-fusion-main {
+        min-height: 0;
+        padding-bottom: calc(15px + env(safe-area-inset-bottom, 0px));
+    }
+}
+@media (max-width: 600px), (pointer: coarse) {
+    .iig-fusion-header { gap: 8px; padding-left: 11px; padding-right: 11px; }
+    .iig-fusion-brand { gap: 8px; }
+    .iig-fusion-brand-copy strong { font-size: 10px; letter-spacing: .08em; }
+    .iig-fusion-brand-copy small { display: none; }
+    .iig-fusion-enable-control { gap: 0 !important; padding: 7px; }
+    .iig-fusion-enable-control span { display: none !important; }
+    .iig-fusion-enable-control input { width: 18px; height: 18px; }
+    .iig-fusion-sidebar { gap: 7px; padding: 8px 10px 7px; }
+    .iig-fusion-home-button { width: auto; min-height: 34px; padding: 7px 10px; }
+    .iig-fusion-nav-host .iig-settings-tabs { gap: 5px; }
+    .iig-fusion-nav-host .iig-settings-tab { min-height: 34px; padding: 7px 10px; }
+}
+@media (max-height: 520px) and (pointer: coarse) {
+    .iig-fusion-header { flex-basis: 48px; }
+    .iig-fusion-sidebar { padding-top: 5px; padding-bottom: 5px; }
+    .iig-fusion-main { padding-top: 9px; }
+    .iig-fusion-main-heading { margin-bottom: 8px; padding-bottom: 8px; }
+}

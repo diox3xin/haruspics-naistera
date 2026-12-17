@@ -11150,7 +11150,8 @@ function mountFusionApplication(settingsRoot) {
     });
     overlay.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
-        if (event.target.closest('dialog[open], .iig-studio-dialog-backdrop, #iig-wardrobe-modal-overlay')) return;
+        // Let the first Escape close an active FAQ hint or nested modal before closing the workspace.
+        if (activeFaqSection || event.target.closest('dialog[open], .iig-studio-dialog-backdrop, #iig-wardrobe-modal-overlay')) return;
         event.preventDefault();
         event.stopPropagation();
         closeFusionWindow();

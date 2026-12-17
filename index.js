@@ -13,6 +13,9 @@ import { createStudioController } from './studio.js';
 
 const MODULE_NAME = 'inline_image_gen';
 
+// Keeps the NPC search field stable while cards are re-rendered after edits.
+let npcSearchQuery = '';
+
 const processingMessages = new Set();
 const activeAbortControllers = new Map();
 const activePromptAbortControllers = new Map();
@@ -146,6 +149,9 @@ const defaultSettings = Object.freeze({
     wardrobeAutoDescribe: false,
     // Tags on the outfit cards and the tag filter row are shown (the «Теги» button hides them).
     wardrobeTagsVisible: true,
+    wardrobeHiddenTags: [],
+    wardrobeCardSize: 112,
+    wardrobeViewMode: 'grid',
     wardrobeSendMode: 'both', // 'both', 'text', 'none'
     activeWardrobeChar: null,
     activeWardrobeUser: null,
@@ -4472,7 +4478,7 @@ const FULL_PRESET_EXCLUDED_KEYS = new Set([
     'styleGalleryItems', 'negativeGalleryItems', 'promptInstructionItems',
     // Preset storage itself and pure UI state
     'apiPresets', 'fullPresets', 'activeFullPresetId', 'collapsedSections',
-    'settingsUiState', 'wardrobeSort', 'wardrobeDockCollapsed', 'wardrobeTagsVisible', 'promptAppearanceOpen',
+    'settingsUiState', 'wardrobeSort', 'wardrobeDockCollapsed', 'wardrobeTagsVisible', 'wardrobeHiddenTags', 'wardrobeCardSize', 'wardrobeViewMode', 'promptAppearanceOpen',
     'recentModels', 'promptGenModelTemperatures',
     // Image Studio UI preferences & per-user templates/rules
     'studioButtonVisible', 'studioShowMetaBadge', 'studioConfirmDelete',
@@ -8746,6 +8752,25 @@ function openNpcCreateDialog() {
     });
 }
 
+function applyNpcListSearch(container, query) {
+    const normalized = String(query || '').trim().toLocaleLowerCase();
+    const cards = [...container.querySelectorAll('.iig-npc-card')];
+    let visibleCount = 0;
+    for (const card of cards) {
+        const matches = !normalized || (card.dataset.npcSearchText || '').includes(normalized);
+        card.hidden = !matches;
+        if (matches) visibleCount++;
+    }
+    for (const section of container.querySelectorAll('.iig-npc-folder-section')) {
+        const hasVisibleNpc = section.querySelector('.iig-npc-card:not([hidden])') !== null;
+        section.hidden = Boolean(normalized) && !hasVisibleNpc;
+    }
+    const count = container.querySelector('.iig-npc-count');
+    if (count) count.textContent = normalized ? `${visibleCount} из ${cards.length} NPC` : `${cards.length} NPC`;
+    const empty = container.querySelector('.iig-npc-no-results');
+    if (empty) empty.hidden = !normalized || visibleCount > 0;
+}
+
 function renderNpcList() {
     const settings = getSettings();
     const container = document.getElementById('iig_npc_list');
@@ -8754,18 +8779,37 @@ function renderNpcList() {
     if (!Array.isArray(settings.npcFolders)) settings.npcFolders = [];
     if (!settings.npcFolderCollapsed || typeof settings.npcFolderCollapsed !== 'object') settings.npcFolderCollapsed = {};
     const toolbar = document.createElement('div');
-    toolbar.style.cssText = 'display:flex;gap:6px;align-items:center;margin:0 0 10px;';
+    toolbar.className = 'iig-npc-toolbar';
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'text_pole iig-npc-search';
+    search.placeholder = 'Найти NPC по имени…';
+    search.setAttribute('aria-label', 'Поиск NPC по имени');
+    search.autocomplete = 'off';
+    search.value = npcSearchQuery;
+    search.addEventListener('input', () => {
+        npcSearchQuery = search.value;
+        applyNpcListSearch(container, npcSearchQuery);
+    });
     const createFolderBtn = document.createElement('div');
     createFolderBtn.className = 'menu_button iig-npc-folder-create';
     createFolderBtn.innerHTML = '<i class="fa-solid fa-folder-plus"></i> Новая папка';
     createFolderBtn.addEventListener('click', () => openNpcFolderDialog());
     const count = document.createElement('small');
-    count.style.cssText = 'margin-left:auto;color:#888;font-size:10px;';
+    count.className = 'iig-npc-count';
     count.textContent = `${settings.npcReferences?.length || 0} NPC`;
-    toolbar.append(createFolderBtn, count); container.appendChild(toolbar);
+    toolbar.append(search, createFolderBtn, count);
+    container.appendChild(toolbar);
+    const noResults = document.createElement('p');
+    noResults.className = 'iig-npc-no-results';
+    noResults.hidden = true;
+    noResults.textContent = 'По этому запросу NPC не найдены.';
+    container.appendChild(noResults);
     const groups = new Map();
     for (const folder of settings.npcFolders) {
         const section = document.createElement('div');
+        section.className = 'iig-npc-folder-section';
+        section.dataset.npcFolderId = folder.id;
         section.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
         const header = document.createElement('div');
         header.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
@@ -8798,7 +8842,7 @@ function renderNpcList() {
         header.append(toggle,title,folderCount,rename,remove); section.append(header,body); container.appendChild(section);
         groups.set(folder.id,{body,folderCount});
     }
-    const unfiledSection = document.createElement('div'); unfiledSection.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
+    const unfiledSection = document.createElement('div'); unfiledSection.className = 'iig-npc-folder-section'; unfiledSection.dataset.npcFolderId = ''; unfiledSection.style.cssText = 'margin-bottom:10px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;';
     const unfiledHeader = document.createElement('div');
     unfiledHeader.style.cssText = 'display:flex;align-items:center;gap:7px;padding:8px;background:rgba(255,255,255,.035);';
     const unfiledToggle = document.createElement('div'); unfiledToggle.className = 'menu_button iig-npc-icon-btn';
@@ -8827,9 +8871,12 @@ function renderNpcList() {
         ensureNpcDefaults(npc);
 
         const card = document.createElement('div');
+        card.className = 'iig-npc-card';
         card.style.cssText = 'border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:8px;margin-bottom:8px;background:rgba(0,0,0,0.1);';
+        card.dataset.npcSearchText = [npc.name, ...getNpcAliases(npc)].filter(Boolean).join(' ').toLocaleLowerCase();
 
         const headerRow = document.createElement('div');
+        headerRow.className = 'iig-npc-card-head';
         headerRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px;';
 
         const checkbox = document.createElement('input');
@@ -8841,6 +8888,7 @@ function renderNpcList() {
         });
 
         const preview = document.createElement('div');
+        preview.className = 'iig-npc-preview';
         preview.style.cssText = 'width:40px;height:40px;border-radius:6px;overflow:hidden;flex-shrink:0;cursor:pointer;';
         if (npc.imageData) {
             const img = document.createElement('img');
@@ -8878,6 +8926,7 @@ function renderNpcList() {
         });
 
         const nameSpan = document.createElement('span');
+        nameSpan.className = 'iig-npc-name';
         nameSpan.textContent = npc.name;
         nameSpan.style.cssText = 'flex:1;min-width:0;color:#e8e0e0;font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;';
         const aliasList = getNpcAliases(npc);
@@ -8888,7 +8937,7 @@ function renderNpcList() {
             nameSpan.appendChild(aliasHint);
         }
         const folderSelect = document.createElement('select');
-        folderSelect.className = 'text_pole'; folderSelect.title = 'Переместить NPC в папку';
+        folderSelect.className = 'text_pole iig-npc-folder-select'; folderSelect.title = 'Переместить NPC в папку';
         folderSelect.style.cssText = 'max-width:112px;min-width:75px;font-size:10px;padding:3px;';
         folderSelect.add(new Option('Без папки', ''));
         for (const folder of settings.npcFolders) folderSelect.add(new Option(folder.name, folder.id));
@@ -8896,13 +8945,13 @@ function renderNpcList() {
         folderSelect.addEventListener('change', () => { npc.folderId = folderSelect.value || ''; saveSettings(); renderNpcList(); });
 
         const expandBtn = document.createElement('div');
-        expandBtn.className = 'menu_button iig-npc-icon-btn';
+        expandBtn.className = 'menu_button iig-npc-icon-btn iig-npc-expand-btn';
         expandBtn.title = 'Развернуть/свернуть';
         expandBtn.innerHTML = '<i class="fa-solid fa-chevron-down"></i>';
         expandBtn.dataset.expanded = 'false';
 
         const deleteBtn = document.createElement('div');
-        deleteBtn.className = 'menu_button iig-npc-icon-btn';
+        deleteBtn.className = 'menu_button iig-npc-icon-btn iig-npc-delete-btn';
         deleteBtn.title = 'Удалить NPC';
         deleteBtn.innerHTML = '<i class="fa-solid fa-trash"></i>';
         deleteBtn.style.color = '#cc5555';
@@ -9217,6 +9266,7 @@ function renderNpcList() {
     const unfiledCount = settings.npcReferences.filter(npc => !settings.npcFolders.some(folder => folder.id === npc.folderId)).length;
     unfiledCountLabel.textContent = `${unfiledCount}`;
     unfiledSection.style.display = unfiledCount ? 'block' : 'none';
+    applyNpcListSearch(container, npcSearchQuery);
 }
 
 // ============================================================
@@ -12698,7 +12748,7 @@ let iigCurrentWardrobeTab = 'char';
 // «Одежда» / «Причёски» / «Макияж» / «Аксессуары» inside the bot / user tab of the wardrobe window.
 let iigWardrobeKind = 'outfit';
 const iigSelectedAccessoryId = { char: null, user: null };
-let iigWardrobeFilter = { category: 'all', search: '', favOnly: false };
+let iigWardrobeFilter = { category: 'all', search: '', favOnly: false, hideTagMode: false };
 // Hashtag filters are isolated per wardrobe target (bot, user, and each RPG character).
 const iigWardrobeTagFilters = Object.create(null);
 function getWardrobeTagFilter(target) {
@@ -12927,11 +12977,16 @@ function renderQuickWardrobeList() {
     const activeId = getActiveWardrobeId(target, settings);
     const activeItem = allItems.find(i => i.id === activeId) || null;
     const tagsVisible = settings.wardrobeTagsVisible !== false;
+    const hiddenTags = Array.isArray(settings.wardrobeHiddenTags) ? settings.wardrobeHiddenTags : [];
     const allTags = collectWardrobeTags(allItems);
     // A tag that no outfit of this tab has any more (deleted / renamed) stops filtering.
     if (getWardrobeTagFilter(target) && !allTags.some(tag => tag.toLowerCase() === getWardrobeTagFilter(target).toLowerCase())) setWardrobeTagFilter(target, '');
     const sort = Object.hasOwn(WARDROBE_SORTS, settings.wardrobeSort) ? settings.wardrobeSort : 'added';
-    const items = sortWardrobeItems(filterWardrobeItems(allItems, tagsVisible ? { ...iigWardrobeFilter, tag: getWardrobeTagFilter(target) } : { ...iigWardrobeFilter, tag: '' }), sort);
+    const items = sortWardrobeItems(filterWardrobeItems(allItems, {
+        ...iigWardrobeFilter,
+        tag: tagsVisible && !iigWardrobeFilter.hideTagMode ? getWardrobeTagFilter(target) : '',
+        hiddenTags,
+    }), sort);
     const imgSrc = itemImageSrc;
     const selection = iigWardrobeSelection;
     if (selection.active && selection.target !== target) { selection.active = false; selection.ids.clear(); }
@@ -12939,6 +12994,8 @@ function renderQuickWardrobeList() {
     const selecting = selection.active;
 
     const toolbar = `
+        ${wardrobeCardSizeControlHtml(settings)}
+        <div class="iig-wardrobe-sticky-tools">
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="Поиск по названию и описанию" aria-label="Поиск одежды" value="${escapeHtml(iigWardrobeFilter.search)}">
             <details class="iig-wardrobe-filter">
@@ -12974,9 +13031,16 @@ function renderQuickWardrobeList() {
         </div>
         ${tagsVisible && allTags.length ? `
         <div class="iig-wardrobe-tagbar" role="group" aria-label="Фильтр по тегу">
-            <button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${getWardrobeTagFilter(target) ? '' : ' is-active'}" data-tag="" aria-pressed="${!getWardrobeTagFilter(target)}">все</button>
-            ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}" aria-pressed="${getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase()}">#${escapeHtml(tag)}</button>`).join('')}
-        </div>` : ''}`;
+            <button type="button" class="iig-wardrobe-hide-tags-mode${iigWardrobeFilter.hideTagMode ? ' is-on' : ''}" aria-pressed="${iigWardrobeFilter.hideTagMode}" title="Выбрать теги одежды, которую нужно скрыть"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i><span>${iigWardrobeFilter.hideTagMode ? 'Выберите теги' : 'Скрыть теги'}</span></button>
+            ${!iigWardrobeFilter.hideTagMode ? `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${getWardrobeTagFilter(target) ? '' : ' is-active'}" data-tag="" aria-pressed="${!getWardrobeTagFilter(target)}">все</button>` : ''}
+            ${allTags.map(tag => {
+                const hidden = hiddenTags.some(value => String(value).toLowerCase() === tag.toLowerCase());
+                const active = iigWardrobeFilter.hideTagMode ? hidden : getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase();
+                return `<button type="button" class="iig-wardrobe-tag ${iigWardrobeFilter.hideTagMode ? 'iig-wardrobe-hidden-tag-toggle' : 'iig-wardrobe-tag-filter'}${active ? ' is-active' : ''}${hidden ? ' is-hidden-tag' : ''}" ${iigWardrobeFilter.hideTagMode ? `data-hide-tag="${escapeHtml(tag)}"` : `data-tag="${escapeHtml(tag)}"`} aria-pressed="${active}" title="${iigWardrobeFilter.hideTagMode ? (hidden ? 'Нажмите, чтобы снова показывать одежду с этим тегом' : 'Нажмите, чтобы скрывать одежду с этим тегом') : `Показать только одежду с тегом ${escapeHtml(tag)}`}">#${escapeHtml(tag)}${hidden ? ' <i class="fa-solid fa-eye-slash" aria-hidden="true"></i>' : ''}</button>`;
+            }).join('')}
+            ${hiddenTags.length ? `<button type="button" class="iig-wardrobe-clear-hidden-tags" title="Снова показывать одежду со всеми скрытыми тегами">Сбросить скрытые (${hiddenTags.length})</button>` : ''}
+        </div>` : ''}
+        </div>`;
 
     const body = items.length === 0
         ? `<div class="iig-no-outfits">
@@ -12994,6 +13058,7 @@ function renderQuickWardrobeList() {
                 <div class="iig-wardrobe-card-body">
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${wardrobeDescribing.has(item.id) ? '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> описываю…' : escapeHtml(WARDROBE_CATEGORIES[item.category] || WARDROBE_CATEGORIES.full)}</div>
+                    <div class="iig-wardrobe-card-description">${escapeHtml(getItemDescription(item, getVisionDescFormat(), false) || '')}</div>
                     ${tagsVisible && getWardrobeTags(item).length ? `<div class="iig-wardrobe-card-tags">${getWardrobeTags(item).map(tag => `<span class="iig-wardrobe-tag">#${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
                 </div>
                 ${item.id === activeId ? '<div class="iig-card-check" aria-hidden="true"><i class="fa-solid fa-check"></i></div>' : ''}
@@ -13062,6 +13127,8 @@ function renderQuickWardrobeList() {
         </div>`;
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
+    bindWardrobeCardSizeControl(content);
+    bindWardrobeViewControl(content);
     bindWardrobeKindSwitch(content);
     bindWardrobeToolbar(content, target);
     bindDescFormatSwitch(content.querySelector('.iig-wardrobe-description'), format => {
@@ -13143,6 +13210,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
     const imgSrc = itemImageSrc;
 
     const toolbar = `
+        ${wardrobeCardSizeControlHtml(settings)}
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="Поиск причёски" aria-label="Поиск причёски" value="${escapeHtml(iigWardrobeFilter.search)}">
             <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить текстовую причёску"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>
@@ -13161,6 +13229,7 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
                 <div class="iig-wardrobe-card-body">
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${item.description ? 'с описанием' : 'без описания'}</div>
+                    <div class="iig-wardrobe-card-description">${escapeHtml(item.description || '')}</div>
                 </div>
                 ${item.id === activeId ? '<div class="iig-card-check" aria-hidden="true"><i class="fa-solid fa-check"></i></div>' : ''}
                 <div class="iig-card-tools">
@@ -13192,6 +13261,8 @@ function renderQuickHairstyleList(content, target, kindSwitch) {
         </div>`;
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
+    bindWardrobeCardSizeControl(content);
+    bindWardrobeViewControl(content);
     bindWardrobeKindSwitch(content);
     bindWardrobeToolbar(content, target);
     bindWardrobeDockToggle(content);
@@ -13310,6 +13381,7 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
     const icon = isMakeup ? 'fa-paintbrush' : 'fa-gem';
 
     const toolbar = `
+        ${wardrobeCardSizeControlHtml(settings)}
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="${isMakeup ? 'Поиск макияжа' : 'Поиск аксессуара'}" aria-label="${isMakeup ? 'Поиск макияжа' : 'Поиск аксессуара'}" value="${escapeHtml(iigWardrobeFilter.search)}">
             <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить текстом / тегами"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>
@@ -13330,6 +13402,7 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
                 <div class="iig-wardrobe-card-body">
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${item.description ? 'с описанием' : 'без описания'}</div>
+                    <div class="iig-wardrobe-card-description">${escapeHtml(item.description || '')}</div>
                 </div>
                 ${active ? '<div class="iig-card-check" aria-hidden="true"><i class="fa-solid fa-check"></i></div>' : ''}
                 <div class="iig-card-tools">
@@ -13370,6 +13443,8 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
         </div>`;
 
     content.innerHTML = kindSwitch + toolbar + body + footer;
+    bindWardrobeCardSizeControl(content);
+    bindWardrobeViewControl(content);
     bindWardrobeKindSwitch(content);
     bindWardrobeToolbar(content, target);
     bindWardrobeDockToggle(content);
@@ -13565,8 +13640,10 @@ function filterWardrobeItems(items, filter) {
     const category = filter?.category || 'all';
     const needle = String(filter?.search || '').trim().toLowerCase().replace(/^#/, '');
     const tag = String(filter?.tag || '').trim().toLowerCase();
+    const hiddenTags = (Array.isArray(filter?.hiddenTags) ? filter.hiddenTags : []).map(value => String(value).trim().toLowerCase()).filter(Boolean);
     return items.filter(item => {
         if (filter?.favOnly && !item.favorite) return false;
+        if (hiddenTags.length && getWardrobeTags(item).some(value => hiddenTags.includes(String(value).trim().toLowerCase()))) return false;
         if (category !== 'all' && (item.category || 'full') !== category) return false;
         if (tag && !getWardrobeTags(item).some(known => known.toLowerCase() === tag)) return false;
         if (!needle) return true;
@@ -13595,6 +13672,64 @@ function sortWardrobeItems(items, sort = 'added') {
             return a.index - b.index;
         })
         .map(entry => entry.item);
+}
+
+function getWardrobeCardSize(settings = getSettings()) {
+    const size = Number(settings.wardrobeCardSize);
+    return Number.isFinite(size) ? Math.min(184, Math.max(88, Math.round(size / 8) * 8)) : 112;
+}
+
+function wardrobeCardSizeControlHtml(settings = getSettings()) {
+    const size = getWardrobeCardSize(settings);
+    const view = settings.wardrobeViewMode === 'list' ? 'list' : 'grid';
+    return `<div class="iig-wardrobe-display-tools">
+        <label class="iig-wardrobe-size-control">
+            <span class="iig-wardrobe-size-label"><i class="fa-solid fa-grip" aria-hidden="true"></i> Размер карточек</span>
+            <input class="iig-wardrobe-card-size" type="range" min="88" max="184" step="8" value="${size}" aria-label="Размер карточек гардероба">
+            <output class="iig-wardrobe-size-value">${size}px</output>
+        </label>
+        <div class="iig-wardrobe-view-switch" role="group" aria-label="Вид гардероба">
+            <button type="button" class="${view === 'grid' ? 'is-active' : ''}" data-wardrobe-view="grid" aria-pressed="${view === 'grid'}" title="Сетка"><i class="fa-solid fa-grip" aria-hidden="true"></i><span>Сетка</span></button>
+            <button type="button" class="${view === 'list' ? 'is-active' : ''}" data-wardrobe-view="list" aria-pressed="${view === 'list'}" title="Список"><i class="fa-solid fa-list" aria-hidden="true"></i><span>Список</span></button>
+        </div>
+    </div>`;
+}
+
+function applyWardrobeViewMode(container) {
+    container.classList.toggle('iig-wardrobe-list-view', getSettings().wardrobeViewMode === 'list');
+}
+
+function bindWardrobeViewControl(container) {
+    container.querySelectorAll('[data-wardrobe-view]').forEach(button => {
+        button.addEventListener('click', () => {
+            const settings = getSettings();
+            settings.wardrobeViewMode = button.dataset.wardrobeView === 'list' ? 'list' : 'grid';
+            saveSettings();
+            renderQuickWardrobeList();
+        });
+    });
+    applyWardrobeViewMode(container);
+}
+
+function applyWardrobeCardSize(container, size = getWardrobeCardSize()) {
+    const safeSize = Math.min(184, Math.max(88, Number(size) || 112));
+    container.querySelectorAll('.iig-wardrobe-grid').forEach(grid => {
+        grid.style.setProperty('--iig-wardrobe-card-min', `${safeSize}px`);
+    });
+    const output = container.querySelector('.iig-wardrobe-size-value');
+    if (output) output.textContent = `${safeSize}px`;
+}
+
+function bindWardrobeCardSizeControl(container) {
+    const slider = container.querySelector('.iig-wardrobe-card-size');
+    if (!slider) return;
+    applyWardrobeCardSize(container, slider.value);
+    slider.addEventListener('input', () => applyWardrobeCardSize(container, slider.value));
+    slider.addEventListener('change', () => {
+        const settings = getSettings();
+        settings.wardrobeCardSize = Math.min(184, Math.max(88, Number(slider.value) || 112));
+        saveSettings();
+    });
 }
 
 function bindWardrobeToolbar(container, target) {
@@ -13638,6 +13773,30 @@ function bindWardrobeToolbar(container, target) {
     container.querySelector('.iig-wardrobe-tags-toggle')?.addEventListener('click', () => {
         const settings = getSettings();
         settings.wardrobeTagsVisible = settings.wardrobeTagsVisible === false;
+        saveSettings();
+        renderQuickWardrobeList();
+    });
+    container.querySelector('.iig-wardrobe-hide-tags-mode')?.addEventListener('click', () => {
+        iigWardrobeFilter.hideTagMode = !iigWardrobeFilter.hideTagMode;
+        setWardrobeTagFilter(target, '');
+        renderQuickWardrobeList();
+    });
+    container.querySelectorAll('.iig-wardrobe-hidden-tag-toggle').forEach(button => {
+        button.addEventListener('click', () => {
+            const tag = String(button.dataset.hideTag || '').trim();
+            if (!tag) return;
+            const settings = getSettings();
+            const hidden = Array.isArray(settings.wardrobeHiddenTags) ? [...settings.wardrobeHiddenTags] : [];
+            const index = hidden.findIndex(value => String(value).toLowerCase() === tag.toLowerCase());
+            if (index >= 0) hidden.splice(index, 1); else hidden.push(tag);
+            settings.wardrobeHiddenTags = hidden;
+            saveSettings();
+            renderQuickWardrobeList();
+        });
+    });
+    container.querySelector('.iig-wardrobe-clear-hidden-tags')?.addEventListener('click', () => {
+        const settings = getSettings();
+        settings.wardrobeHiddenTags = [];
         saveSettings();
         renderQuickWardrobeList();
     });

@@ -11065,6 +11065,7 @@ function openFusionWindow(tabId = null, subId = null) {
     fusionPreviousFocus = document.activeElement;
     overlay.hidden = false;
     document.body.classList.add('iig-fusion-window-open');
+    document.getElementById('iig_open_fusion_btn')?.setAttribute('aria-expanded', 'true');
     const closeButton = overlay.querySelector('.iig-fusion-close');
     closeButton?.focus({ preventScroll: true });
     return true;
@@ -11075,6 +11076,7 @@ function closeFusionWindow() {
     if (!overlay || overlay.hidden) return;
     overlay.hidden = true;
     document.body.classList.remove('iig-fusion-window-open');
+    document.getElementById('iig_open_fusion_btn')?.setAttribute('aria-expanded', 'false');
     const focusTarget = fusionPreviousFocus?.isConnected
         ? fusionPreviousFocus
         : document.getElementById('iig_open_fusion_btn');

@@ -11174,7 +11174,7 @@ function createSettingsUI(replaceTarget = null) {
     const html = `
         <div class="iig-settings" id="iig_settings_root">
             <div class="inline-drawer iig-fusion-launcher-wrap">
-                <button type="button" class="iig-fusion-launcher" id="iig_open_fusion_btn" aria-haspopup="dialog" aria-controls="iig-fusion-overlay">
+                <button type="button" class="iig-fusion-launcher" id="iig_open_fusion_btn" aria-haspopup="dialog" aria-controls="iig-fusion-overlay" aria-expanded="false">
                     <span class="iig-fusion-launcher-mark"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span>
                     <span class="iig-fusion-launcher-copy"><strong>Haruspics Fusion <b>2.0</b></strong><small>Открыть рабочее пространство</small></span>
                     <span class="iig-fusion-launcher-arrow"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></span>

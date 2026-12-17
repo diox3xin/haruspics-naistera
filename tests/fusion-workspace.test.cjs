@@ -1,0 +1,46 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const root = path.resolve(__dirname, '..');
+const source = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+
+test('SillyTavern settings exposes a launcher and the full settings UI is portalled into a separate window', () => {
+    assert.match(source, /class="iig-fusion-launcher" id="iig_open_fusion_btn"/);
+    assert.match(source, /function mountFusionApplication\(settingsRoot\)/);
+    assert.match(source, /document\.body\.appendChild\(overlay\)/);
+    assert.match(source, /overlay\.querySelector\('\.iig-fusion-nav-host'\)\.appendChild\(nav\)/);
+    assert.match(source, /overlay\.querySelector\('\.iig-fusion-pane-host'\)\.appendChild\(panes\)/);
+    assert.match(source, /source\.hidden = true/);
+    assert.match(source, /organizeSettingsTabs\(\);\s*mountFusionApplication\(document\.getElementById\('iig_settings_root'\)\);\s*bindSettingsEvents\(\)/);
+    assert.doesNotMatch(source, /inline-drawer-toggle inline-drawer-header/);
+});
+
+test('existing settings tabs, API deep links, and saved tab state work in the portal', () => {
+    assert.match(source, /document\.querySelector\('#iig-fusion-overlay'\) \|\| document\.querySelector\('#iig_settings_root'\)/);
+    assert.match(source, /function openExtensionApiSettingsPanel\(\)\s*\{[\s\S]*?openFusionWindow\('main', 'api'\)/);
+    assert.match(source, /function refreshFusionWindowHeader\(/);
+    assert.match(source, /saveSettings\(\);\s*\n\s*\n\s*fusionPreviousFocus = document\.activeElement/);
+});
+
+test('workspace closes with its controls, backdrop, or Escape and is responsive', () => {
+    assert.match(source, /\.iig-fusion-close[\s\S]*?addEventListener\('click', closeFusionWindow\)/);
+    assert.match(source, /if \(event\.target === overlay\) closeFusionWindow\(\)/);
+    assert.match(source, /event\.key !== 'Escape'/);
+    assert.match(css, /\.iig-fusion-overlay\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?inset:\s*0;/);
+    assert.match(css, /@media \(max-width: 900px\)[\s\S]*?\.iig-fusion-body/);
+    assert.match(css, /@media \(max-width: 600px\)[\s\S]*?\.iig-fusion-window/);
+});
+
+test('the two selected branch feature sets are represented in the combined workspace', () => {
+    assert.match(source, /import \{ createStudioController \} from '\.\/studio\.js'/);
+    assert.match(source, /function applyNpcListSearch\(container, query\)/);
+    assert.match(source, /function wardrobeCardSizeControlHtml/);
+    assert.match(source, /function bindWardrobeViewControl/);
+    assert.match(source, /wardrobeHiddenTags: \[\]/);
+    assert.match(source, /iig-wardrobe-hide-tags-mode/);
+});

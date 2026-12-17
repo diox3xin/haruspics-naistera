@@ -11074,6 +11074,7 @@ function openFusionWindow(tabId = null, subId = null) {
 function closeFusionWindow() {
     const overlay = document.getElementById('iig-fusion-overlay');
     if (!overlay || overlay.hidden) return;
+    closeFaqHints();
     overlay.hidden = true;
     document.body.classList.remove('iig-fusion-window-open');
     document.getElementById('iig_open_fusion_btn')?.setAttribute('aria-expanded', 'false');

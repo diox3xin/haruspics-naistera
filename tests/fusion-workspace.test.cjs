@@ -93,3 +93,19 @@ test('quick wardrobe modal shares the Fusion palette without changing its markup
     assert.match(css, /#iig-wardrobe-modal \.iig-wardrobe-card\.iig-card-active/);
     assert.match(css, /#iig-wardrobe-modal-overlay\s*\{[^}]*z-index:\s*2147482800/s);
 });
+
+
+test('wardrobe reference generator can optionally apply the active settings style', () => {
+    assert.match(source, /refGenUseSettingsStyle:\s*false/);
+    assert.match(source, /id="iig_refgen_use_settings_style"/);
+    assert.match(source, /function buildRefGenEffectivePrompt\(state = \{\}\)/);
+    assert.match(source, /settingsStylePrompt:\s*useSettingsStyle\s*\?\s*String\(buildEffectiveStyle\(''\)/);
+    assert.match(source, /Art style \(selected in extension settings\):/);
+    assert.match(source, /s\.generatedPrompt = buildRefGenEffectivePrompt\(generationState\)/);
+    assert.match(source, /finalPrompt:\s*String\(state\.generatedPrompt \|\| state\.finalPrompt \|\| ''\)/);
+});
+
+test('wardrobe reference style option has a matching responsive UI treatment', () => {
+    assert.match(css, /\.iig-refgen-style-option/);
+    assert.match(css, /\.iig-refgen-style-toggle/);
+});

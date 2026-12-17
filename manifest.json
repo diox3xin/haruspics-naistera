@@ -1,12 +1,12 @@
 {
-    "display_name": "Haruspics Fusion",
+    "display_name": "Haruspics Fusion 2.0",
     "loading_order": 100,
     "requires": [],
     "optional": [],
     "js": "index.js",
     "css": "style.css",
     "author": "diox3xin / harubunny",
-    "version": "0.1.0-fusion",
+    "version": "2.0.0-beta.1",
     "homePage": "https://github.com/diox3xin/haruspics-naistera",
     "auto_update": false
 }

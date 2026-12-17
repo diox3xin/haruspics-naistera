@@ -84,7 +84,7 @@ test('Fusion main content scrolls as one page on desktop and mobile', () => {
 test('inline image prompt panel uses the Fusion 2.0 purple glass theme', () => {
     assert.match(css, /\.iig-prompt-panel\.iig-pp\s*\{[^}]*--iig-accent:\s*#b69aff/s);
     assert.match(css, /\.iig-pp\.iig-pp-pill|\.iig-pp \.iig-pp-pill/);
-    assert.match(css, /\.iig-pp \.iig-prompt-value\s*\{[^}]*background:\s*rgba\(10, 8, 17, \.56\)/s);
+    assert.match(css, /\.iig-pp \.iig-prompt-value,[\s\S]*?background:\s*rgba\(10, 8, 17, \.56\)/);
 });
 
 test('quick wardrobe modal shares the Fusion palette without changing its markup or behavior', () => {

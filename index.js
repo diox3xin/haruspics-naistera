@@ -4239,7 +4239,7 @@ function buildRefGenEffectivePrompt(state = {}) {
         ? String(state.settingsStylePrompt || buildEffectiveStyle('') || '').trim()
         : '';
     if (!stylePrompt) return basePrompt;
-    return \`\${basePrompt}\n\nArt style (selected in extension settings):\n\${stylePrompt}\`;
+    return `${basePrompt}\n\nArt style (selected in extension settings):\n${stylePrompt}`;
 }
 
 async function refineReferenceDescription(text, signal) {
@@ -14498,13 +14498,13 @@ function renderReferenceGenerator(content) {
             </details>
             <div class="iig-refgen-style-option">
                 <label class="checkbox_label iig-refgen-style-toggle" for="iig_refgen_use_settings_style">
-                    <input type="checkbox" id="iig_refgen_use_settings_style" \${settings.refGenUseSettingsStyle ? 'checked' : ''} \${disabled}>
+                    <input type="checkbox" id="iig_refgen_use_settings_style" ${settings.refGenUseSettingsStyle ? 'checked' : ''} ${disabled}>
                     <span>
                         <strong>Генерировать в стиле, выбранном в настройках</strong>
                         <small>Добавляет общий стиль и активные стили из «Галереи стилей» к промпту генератора.</small>
                     </span>
                 </label>
-                <div class="iig-refgen-style-current"><i class="fa-solid fa-palette" aria-hidden="true"></i> Сейчас выбрано: \${escapeHtml(settingsStyleLabel)}</div>
+                <div class="iig-refgen-style-current"><i class="fa-solid fa-palette" aria-hidden="true"></i> Сейчас выбрано: ${escapeHtml(settingsStyleLabel)}</div>
             </div>
             <div class="flex-row">
                 <label for="iig_refgen_source">API</label>

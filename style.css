@@ -3756,7 +3756,7 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
     --iig-wr-border: #50465f;
     position: fixed;
     inset: 0;
-    z-index: 2147483500;
+    z-index: 2147482500;
     display: flex;
     align-items: center;
     justify-content: center;

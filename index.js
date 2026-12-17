@@ -11059,6 +11059,24 @@ function navigateFusionTo(tabId, subId) {
     return true;
 }
 
+
+function mountFusionMobileLauncher() {
+    const existing = document.getElementById('iig-fusion-mobile-launcher');
+    if (existing) return existing;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'iig-fusion-mobile-launcher';
+    button.className = 'iig-fusion-mobile-launcher';
+    button.setAttribute('aria-label', 'Открыть Haruspics Fusion');
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-controls', 'iig-fusion-overlay');
+    button.setAttribute('aria-expanded', 'false');
+    button.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>Fusion</span>';
+    button.addEventListener('click', () => openFusionWindow());
+    document.body.appendChild(button);
+    return button;
+}
+
 function mountFusionTopLauncher() {
     const host = document.getElementById('top-settings-holder') || document.getElementById('top-bar');
     if (!host) return null;
@@ -11125,6 +11143,7 @@ function openFusionWindow(tabId = null, subId = null) {
     document.body.classList.add('iig-fusion-window-open');
     document.getElementById('iig_open_fusion_btn')?.setAttribute('aria-expanded', 'true');
     document.getElementById('iig-fusion-top-launcher-button')?.setAttribute('aria-expanded', 'true');
+    document.getElementById('iig-fusion-mobile-launcher')?.setAttribute('aria-expanded', 'true');
     const closeButton = overlay.querySelector('.iig-fusion-close');
     closeButton?.focus({ preventScroll: true });
     return true;
@@ -11138,6 +11157,7 @@ function closeFusionWindow() {
     document.body.classList.remove('iig-fusion-window-open');
     document.getElementById('iig_open_fusion_btn')?.setAttribute('aria-expanded', 'false');
     document.getElementById('iig-fusion-top-launcher-button')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('iig-fusion-mobile-launcher')?.setAttribute('aria-expanded', 'false');
     const focusTarget = fusionPreviousFocus?.isConnected
         ? fusionPreviousFocus
         : document.getElementById('iig_open_fusion_btn');
@@ -11231,6 +11251,7 @@ function mountFusionApplication(settingsRoot) {
 
     document.body.appendChild(overlay);
     mountFusionTopLauncher();
+    mountFusionMobileLauncher();
     overlay.querySelector('.iig-fusion-nav-host').appendChild(nav);
     overlay.querySelector('.iig-fusion-pane-host').appendChild(panes);
     if (enableLabel) {

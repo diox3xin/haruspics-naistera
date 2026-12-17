@@ -3694,3 +3694,300 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
         font-size: 11px !important;
     }
 }
+
+
+/* ============================================================
+   HARUSPICS FUSION 2.0 — STANDALONE WORKSPACE WINDOW
+   ============================================================ */
+
+.iig-fusion-launcher-wrap { width: 100%; margin: 0 !important; }
+.iig-settings .iig-fusion-launcher {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 76px;
+    padding: 14px 18px;
+    border: 1px solid rgba(182,154,255,.25);
+    border-radius: 15px;
+    background:
+        radial-gradient(circle at 88% 50%, rgba(151,116,218,.18), transparent 25%),
+        linear-gradient(110deg, #211b2d, #17141f 70%);
+    color: #f2effa;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: 0 10px 28px rgba(0,0,0,.18);
+    transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+.iig-settings .iig-fusion-launcher:hover {
+    border-color: rgba(190,166,255,.55);
+    transform: translateY(-1px);
+    box-shadow: 0 13px 32px rgba(0,0,0,.24);
+}
+.iig-fusion-launcher-mark,
+.iig-fusion-brand-mark {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border: 1px solid rgba(190,166,255,.38);
+    border-radius: 13px;
+    background: linear-gradient(145deg, rgba(155,117,230,.32), rgba(88,63,135,.18));
+    color: #d7c6ff;
+    font-size: 19px;
+}
+.iig-fusion-launcher-copy { display: flex; flex: 1; flex-direction: column; gap: 5px; min-width: 0; }
+.iig-fusion-launcher-copy strong { color: #f7f3ff; font-size: 15px; font-weight: 700; letter-spacing: .01em; }
+.iig-fusion-launcher-copy strong b { color: #c2aaff; }
+.iig-fusion-launcher-copy small { color: #958ba6; font-size: 11px; }
+.iig-fusion-launcher-arrow { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid rgba(255,255,255,.08); border-radius: 10px; color: #bda8ef; }
+
+.iig-fusion-source[hidden] { display: none !important; }
+.iig-fusion-overlay[hidden] { display: none !important; }
+.iig-fusion-overlay {
+    --iig-accent: #b69aff;
+    --iig-text: #f2effa;
+    --iig-text-soft: #c9c1d7;
+    --iig-text-muted: #92899f;
+    --iig-wr-accent: #b69aff;
+    --iig-wr-bg: #17141f;
+    --iig-wr-text: #f2effa;
+    --iig-wr-border: #50465f;
+    position: fixed;
+    inset: 0;
+    z-index: 2147483500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    overflow: hidden;
+    background: rgba(7,6,12,.78);
+    backdrop-filter: blur(9px);
+    -webkit-backdrop-filter: blur(9px);
+    color: #f2effa;
+    color-scheme: dark;
+}
+body.iig-fusion-window-open { overflow: hidden !important; }
+.iig-fusion-window,
+.iig-fusion-window * { box-sizing: border-box; }
+.iig-fusion-window {
+    display: flex;
+    flex-direction: column;
+    width: min(1740px, calc(100vw - 28px));
+    height: min(1080px, calc(100dvh - 28px));
+    min-width: min(720px, calc(100vw - 28px));
+    min-height: min(520px, calc(100dvh - 28px));
+    overflow: hidden;
+    border: 1px solid rgba(190,166,255,.24);
+    border-radius: 19px;
+    background:
+        radial-gradient(ellipse at 86% 0%, rgba(116,77,174,.13), transparent 34%),
+        linear-gradient(135deg, #17141e 0%, #131119 100%);
+    color: #f2effa;
+    box-shadow: 0 28px 90px rgba(0,0,0,.62), 0 0 0 1px rgba(255,255,255,.025);
+}
+.iig-fusion-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 0 0 68px;
+    gap: 16px;
+    min-width: 0;
+    padding: 0 23px;
+    border-bottom: 1px solid rgba(255,255,255,.075);
+    background: linear-gradient(100deg, rgba(35,28,48,.98), rgba(24,21,32,.98));
+}
+.iig-fusion-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.iig-fusion-brand-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.iig-fusion-brand-copy strong { color: #f7f3ff; font-size: 13px; font-weight: 750; letter-spacing: .15em; }
+.iig-fusion-brand-copy small { color: #8e829f; font-size: 9px; letter-spacing: .19em; }
+.iig-fusion-brand-copy small b { color: #c2aaff; }
+.iig-fusion-header-actions { display: flex; align-items: center; gap: 12px; }
+.iig-fusion-enable-host { display: flex; align-items: center; }
+.iig-fusion-enable-control {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 9px !important;
+    margin: 0 !important;
+    padding: 9px 12px;
+    border: 1px solid rgba(182,154,255,.2);
+    border-radius: 10px;
+    background: rgba(182,154,255,.08);
+    white-space: nowrap;
+}
+.iig-fusion-enable-control input { width: 16px; height: 16px; margin: 0; accent-color: #b69aff; }
+.iig-fusion-enable-control span { color: #e2d9f0 !important; font-size: 11px !important; font-weight: 600; }
+.iig-fusion-close {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 1px solid rgba(255,255,255,.1);
+    border-radius: 11px;
+    background: rgba(255,255,255,.035);
+    color: #d7cbe9;
+    font-size: 17px;
+    cursor: pointer;
+    transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+.iig-fusion-close:hover { border-color: rgba(244,137,156,.38); background: rgba(244,137,156,.1); color: #ffdce3; }
+.iig-fusion-body { display: grid; grid-template-columns: 248px minmax(0,1fr); flex: 1; min-height: 0; }
+.iig-fusion-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+    min-height: 0;
+    padding: 23px 15px 16px;
+    overflow-y: auto;
+    border-right: 1px solid rgba(255,255,255,.065);
+    background: linear-gradient(180deg, rgba(31,26,42,.96), rgba(22,19,29,.97));
+}
+.iig-fusion-sidebar-caption { padding: 0 10px; color: #756c83; font-size: 9px; font-weight: 750; letter-spacing: .16em; }
+.iig-fusion-nav-host { min-width: 0; }
+.iig-fusion-nav-host .iig-settings-tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+.iig-fusion-nav-host .iig-settings-tab {
+    display: flex;
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 45px;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: #aaa1b7;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+}
+.iig-fusion-nav-host .iig-settings-tab i { width: 17px; color: #9587ac; text-align: center; }
+.iig-fusion-nav-host .iig-settings-tab:hover { border-color: rgba(182,154,255,.15); background: rgba(182,154,255,.07); color: #f0eaff; }
+.iig-fusion-nav-host .iig-settings-tab.iig-active {
+    border-color: rgba(182,154,255,.24);
+    background: linear-gradient(100deg, rgba(151,116,218,.2), rgba(151,116,218,.06));
+    color: #f4efff;
+    box-shadow: inset 2px 0 #b69aff;
+}
+.iig-fusion-sidebar-footer {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: auto;
+    padding: 12px 10px;
+    border: 1px solid rgba(255,255,255,.07);
+    border-radius: 10px;
+    background: rgba(255,255,255,.025);
+}
+.iig-fusion-sidebar-footer > span:last-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.iig-fusion-sidebar-footer strong { color: #d8d1e4; font-size: 10px; font-weight: 600; }
+.iig-fusion-sidebar-footer small { color: #81778f; font-size: 9px; line-height: 1.4; }
+.iig-fusion-status-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: #75d6a1; box-shadow: 0 0 0 4px rgba(117,214,161,.1); }
+.iig-fusion-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 26px clamp(17px,2.4vw,36px) 25px; overflow: hidden; }
+.iig-fusion-main-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    flex: 0 0 auto;
+    min-width: 0;
+    margin-bottom: 17px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid rgba(255,255,255,.075);
+}
+.iig-fusion-kicker { display: block; margin-bottom: 6px; color: #a991d8; font-size: 9px; font-weight: 750; letter-spacing: .17em; }
+.iig-fusion-main-heading h1 { margin: 0; color: #f5f1fc; font-size: clamp(22px,2.1vw,29px); font-weight: 680; letter-spacing: -.03em; line-height: 1.15; }
+.iig-fusion-main-heading p { margin: 7px 0 0; color: #958ca3; font-size: 12px; line-height: 1.5; }
+.iig-fusion-main-mark { color: rgba(182,154,255,.4); font-size: 33px; font-weight: 300; letter-spacing: -.07em; }
+.iig-fusion-preset-host { flex: 0 0 auto; margin-bottom: 14px; }
+.iig-fusion-preset-host .iig-full-presets-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 11px 13px;
+    border: 1px solid rgba(182,154,255,.15);
+    border-radius: 11px;
+    background: rgba(255,255,255,.025);
+}
+.iig-fusion-preset-host .iig-full-presets-bar label { color: #cfc5de; font-size: 11px; }
+.iig-fusion-pane-host { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.iig-fusion-pane-host .iig-settings-panes { min-width: 0; }
+.iig-fusion-pane-host .iig-settings-subtabs { gap: 7px; margin: 0 0 13px; padding: 0 0 11px; border-bottom: 1px solid rgba(255,255,255,.07); }
+.iig-fusion-pane-host .iig-settings-subtab {
+    min-height: 35px;
+    padding: 7px 12px;
+    border-color: rgba(255,255,255,.1);
+    background: rgba(255,255,255,.025);
+    color: #a9a0b7;
+    font-size: 11px;
+}
+.iig-fusion-pane-host .iig-settings-subtab:hover { border-color: rgba(182,154,255,.35); color: #f1eaff; }
+.iig-fusion-pane-host .iig-settings-subtab.iig-active { border-color: rgba(182,154,255,.4); background: rgba(182,154,255,.12); color: #d9caff; }
+.iig-fusion-pane-host .iig-settings-target { margin: 0 0 13px; border-color: rgba(255,255,255,.1); }
+.iig-fusion-pane-host .iig-settings-target-btn { min-height: 32px; padding: 6px 12px; color: #a9a0b7; font-size: 11px; }
+.iig-fusion-pane-host .iig-settings-target-btn.iig-active { background: rgba(182,154,255,.18); color: #e7ddf8; }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab {
+    margin: 0 0 12px;
+    overflow: visible;
+    border-color: rgba(255,255,255,.085);
+    border-radius: 13px;
+    background: linear-gradient(145deg, rgba(255,255,255,.035), rgba(255,255,255,.018));
+}
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab .iig-collapsible-header { padding: 14px 16px; border-radius: 12px 12px 0 0; background: rgba(182,154,255,.045); }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab .iig-collapsible-header span { color: #e9e2f4; font-size: 13px; }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab .iig-collapsible-content { padding: 16px 18px 19px; }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab .iig-collapse-icon { display: none; }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab .iig-faq-btn { margin-left: auto; }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab .flex-row { gap: 10px; margin-bottom: 10px; }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab .flex-row > label { min-width: 165px; color: #c2b9d0; font-size: 12px; }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab p.hint { color: #91879e; font-size: 11px; line-height: 1.5; }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab .text_pole,
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab select { border-color: rgba(255,255,255,.1); border-radius: 8px; background: rgba(8,7,12,.32); color: #eee8f8; }
+.iig-fusion-pane-host .iig-collapsible.iig-in-tab .menu_button { border-radius: 8px; font-size: 11px; }
+.iig-fusion-pane-host .iig-faq-hint { border-left-color: #b69aff; background: rgba(182,154,255,.07); color: #d9d1e6; }
+@media (max-width: 900px) {
+    .iig-fusion-overlay { padding: 8px; }
+    .iig-fusion-window { width: calc(100vw - 16px); height: calc(100dvh - 16px); min-width: 0; min-height: 0; }
+    .iig-fusion-body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+    .iig-fusion-sidebar { gap: 10px; padding: 12px 14px 9px; border-right: 0; border-bottom: 1px solid rgba(255,255,255,.065); }
+    .iig-fusion-sidebar-caption,
+    .iig-fusion-sidebar-footer { display: none; }
+    .iig-fusion-nav-host .iig-settings-tabs { flex-direction: row; gap: 5px; overflow-x: auto; padding-bottom: 3px; scrollbar-width: thin; }
+    .iig-fusion-nav-host .iig-settings-tab { flex: 0 0 auto; width: auto; min-height: 37px; padding: 8px 11px; white-space: nowrap; }
+    .iig-fusion-main { padding: 17px 15px 19px; }
+    .iig-fusion-main-heading { margin-bottom: 13px; padding-bottom: 13px; }
+    .iig-fusion-main-mark { font-size: 26px; }
+}
+@media (max-width: 600px) {
+    .iig-fusion-overlay { padding: 0; }
+    .iig-fusion-window { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+    .iig-fusion-header { flex-basis: 60px; padding: 0 13px; }
+    .iig-fusion-brand-mark { flex-basis: 36px; width: 36px; height: 36px; border-radius: 10px; }
+    .iig-fusion-brand-copy strong { font-size: 11px; }
+    .iig-fusion-brand-copy small { font-size: 8px; }
+    .iig-fusion-header-actions { gap: 7px; }
+    .iig-fusion-enable-control { gap: 6px !important; padding: 7px 8px; }
+    .iig-fusion-enable-control span { font-size: 9px !important; }
+    .iig-fusion-close { width: 34px; height: 34px; }
+    .iig-fusion-main { padding: 14px 11px 15px; }
+    .iig-fusion-main-heading h1 { font-size: 21px; }
+    .iig-fusion-main-mark { display: none; }
+    .iig-fusion-preset-host .iig-full-presets-bar { gap: 6px; padding: 8px; }
+    .iig-fusion-pane-host .iig-collapsible.iig-in-tab .iig-collapsible-content { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .iig-settings .iig-fusion-launcher,
+    .iig-fusion-close { transition: none; }
+}

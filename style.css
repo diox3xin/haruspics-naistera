@@ -3700,7 +3700,7 @@ button.iig-wardrobe-tag:focus-visible { border-color: var(--iig-wr-accent); outl
    HARUSPICS FUSION 2.0 — STANDALONE WORKSPACE WINDOW
    ============================================================ */
 
-.iig-fusion-launcher-wrap { width: 100%; margin: 0 !important; }
+.iig-fusion-launcher-wrap { display: block !important; width: 100%; margin: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; }
 .iig-settings .iig-fusion-launcher {
     display: flex;
     align-items: center;

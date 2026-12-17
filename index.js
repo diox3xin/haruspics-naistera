@@ -11037,6 +11037,8 @@ let fusionPreviousFocus = null;
 function showFusionHome(root = document.getElementById('iig-fusion-overlay')) {
     if (!root) return;
     root.classList.add('iig-fusion-home-open');
+    root.querySelectorAll('.iig-settings-tab').forEach(button => { button.classList.remove('iig-active'); button.setAttribute('aria-selected', 'false'); });
+    root.querySelectorAll('.iig-settings-pane').forEach(pane => { pane.hidden = true; });
     const homeButton = root.querySelector('.iig-fusion-home-button');
     homeButton?.classList.add('is-active');
     homeButton?.setAttribute('aria-current', 'page');
@@ -11069,8 +11071,10 @@ function mountFusionTopLauncher() {
     toggle.className = 'drawer-toggle';
     const button = document.createElement('button');
     button.type = 'button';
+    button.id = 'iig-fusion-top-launcher-button';
     button.className = 'iig-fusion-top-launcher-button fa-solid fa-wand-magic-sparkles';
     button.title = 'Открыть Haruspics Fusion';
+    button.setAttribute('aria-expanded', 'false');
     button.setAttribute('aria-label', 'Открыть Haruspics Fusion');
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-controls', 'iig-fusion-overlay');
@@ -11120,6 +11124,7 @@ function openFusionWindow(tabId = null, subId = null) {
     overlay.hidden = false;
     document.body.classList.add('iig-fusion-window-open');
     document.getElementById('iig_open_fusion_btn')?.setAttribute('aria-expanded', 'true');
+    document.getElementById('iig-fusion-top-launcher-button')?.setAttribute('aria-expanded', 'true');
     const closeButton = overlay.querySelector('.iig-fusion-close');
     closeButton?.focus({ preventScroll: true });
     return true;
@@ -11132,6 +11137,7 @@ function closeFusionWindow() {
     overlay.hidden = true;
     document.body.classList.remove('iig-fusion-window-open');
     document.getElementById('iig_open_fusion_btn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('iig-fusion-top-launcher-button')?.setAttribute('aria-expanded', 'false');
     const focusTarget = fusionPreviousFocus?.isConnected
         ? fusionPreviousFocus
         : document.getElementById('iig_open_fusion_btn');
@@ -11264,8 +11270,8 @@ function mountFusionApplication(settingsRoot) {
     });
 
     applySettingsTabs();
-    showFusionHome(overlay);
     refreshFusionWindowHeader(overlay);
+    showFusionHome(overlay);
     return overlay;
 }
 

@@ -225,6 +225,7 @@ const defaultSettings = Object.freeze({
     geminiRandomFormat: false,
     // ===== Reference Generator =====
     refGenSource: 'main', // 'main' | 'custom'
+    refGenUseSettingsStyle: false, // optionally append the active style gallery prompt to reference generation
     refGenEndpoint: '',
     refGenApiKey: '',
     refGenModel: '',
@@ -4231,6 +4232,16 @@ function buildReferenceGenPrompt(state = {}) {
     return lines.join('\n');
 }
 
+/** Adds the currently selected settings style only to the request sent to the image API. */
+function buildRefGenEffectivePrompt(state = {}) {
+    const basePrompt = String(state.finalPrompt || '').trim() || buildReferenceGenPrompt(state);
+    const stylePrompt = state.useSettingsStyle
+        ? String(state.settingsStylePrompt || buildEffectiveStyle('') || '').trim()
+        : '';
+    if (!stylePrompt) return basePrompt;
+    return \`\${basePrompt}\n\nArt style (selected in extension settings):\n\${stylePrompt}\`;
+}
+
 async function refineReferenceDescription(text, signal) {
     const settings = getSettings();
     const source = String(text || '').trim();
@@ -4287,7 +4298,7 @@ async function imageResultToBase64(result) {
 /** Generates the reference via the main image API or the custom one. Returns raw base64. */
 async function generateReferenceImage(state, onStatus, signal) {
     const settings = getSettings();
-    const prompt = String(state.finalPrompt || '').trim() || buildReferenceGenPrompt(state);
+    const prompt = String(state.generatedPrompt || '').trim() || buildRefGenEffectivePrompt(state);
     // Same format rules as every other picture request (AVIF / GIF / BMP → JPEG, non-pictures dropped).
     const imageRefs = (await normalizeReferenceImages({ imageRefs: buildRefGenImageRefs(state), warnings: [] })).imageRefs;
 
@@ -4333,7 +4344,7 @@ function saveGeneratedReference(state, resizedImage) {
     item.refGen = {
         sourceDescription: String(state.description || ''),
         refinedDescription: String(state.refinedDescription || ''),
-        finalPrompt: String(state.finalPrompt || ''),
+        finalPrompt: String(state.generatedPrompt || state.finalPrompt || ''),
         flags: normalizeRefGenFlags(state.flags),
         createdAt: Date.now(),
     };
@@ -14463,6 +14474,14 @@ function renderReferenceGenerator(content) {
     const flag = (key, label) => `<label class="checkbox_label"><input type="checkbox" class="iig-refgen-flag" data-flag="${key}" ${s.flags[key] ? 'checked' : ''}> <span>${label}</span></label>`;
     const outfits = (settings.wardrobeItems || []).filter(hasItemImage);
     const disabled = s.busy ? 'disabled' : '';
+    const selectedStyleNames = [
+        String(settings.defaultStyle || '').trim() ? 'Общий стиль' : '',
+        ...(settings.activeStyleIds || [])
+            .map(id => (settings.styleGalleryItems || []).find(item => item?.id === id))
+            .filter(item => item?.prompt?.trim())
+            .map(item => item.name || 'Стиль'),
+    ].filter(Boolean);
+    const settingsStyleLabel = selectedStyleNames.join(' · ') || 'не выбран';
 
     content.innerHTML = `
         <div class="iig-refgen">
@@ -14477,6 +14496,16 @@ function renderReferenceGenerator(content) {
                     <li>Выберите, чей это гардероб (персонаж, юзер или RPG-персонаж), и <b>сохраните</b>. Описание и промпт сохранятся вместе с картинкой.</li>
                 </ol>
             </details>
+            <div class="iig-refgen-style-option">
+                <label class="checkbox_label iig-refgen-style-toggle" for="iig_refgen_use_settings_style">
+                    <input type="checkbox" id="iig_refgen_use_settings_style" \${settings.refGenUseSettingsStyle ? 'checked' : ''} \${disabled}>
+                    <span>
+                        <strong>Генерировать в стиле, выбранном в настройках</strong>
+                        <small>Добавляет общий стиль и активные стили из «Галереи стилей» к промпту генератора.</small>
+                    </span>
+                </label>
+                <div class="iig-refgen-style-current"><i class="fa-solid fa-palette" aria-hidden="true"></i> Сейчас выбрано: \${escapeHtml(settingsStyleLabel)}</div>
+            </div>
             <div class="flex-row">
                 <label for="iig_refgen_source">API</label>
                 <select id="iig_refgen_source" class="flex1">
@@ -14526,7 +14555,15 @@ function renderReferenceGenerator(content) {
 }
 
 function getRefGenPromptState(s = iigRefGenState) {
-    return { ...s, hasCharacterRef: Boolean(s.characterImage), hasOutfitRef: Boolean(s.outfitImage) };
+    const settings = getSettings();
+    const useSettingsStyle = settings.refGenUseSettingsStyle === true;
+    return {
+        ...s,
+        hasCharacterRef: Boolean(s.characterImage),
+        hasOutfitRef: Boolean(s.outfitImage),
+        useSettingsStyle,
+        settingsStylePrompt: useSettingsStyle ? String(buildEffectiveStyle('') || '').trim() : '',
+    };
 }
 
 function bindReferenceGenerator(content) {
@@ -14562,6 +14599,10 @@ function bindReferenceGenerator(content) {
 
     $('#iig_refgen_source')?.addEventListener('change', event => {
         settings.refGenSource = event.target.value === 'custom' ? 'custom' : 'main';
+        saveSettings();
+    });
+    $('#iig_refgen_use_settings_style')?.addEventListener('change', event => {
+        settings.refGenUseSettingsStyle = Boolean(event.target.checked);
         saveSettings();
     });
 
@@ -14614,7 +14655,9 @@ function bindReferenceGenerator(content) {
     });
     $('.iig-refgen-generate')?.addEventListener('click', () => runBusy('Генерация...', async onStatus => {
         if (!String(s.finalPrompt || '').trim()) s.finalPrompt = buildReferenceGenPrompt(getRefGenPromptState());
-        s.resultImage = await generateReferenceImage(getRefGenPromptState(), onStatus);
+        const generationState = getRefGenPromptState();
+        s.generatedPrompt = buildRefGenEffectivePrompt(generationState);
+        s.resultImage = await generateReferenceImage({ ...generationState, generatedPrompt: s.generatedPrompt }, onStatus);
         if (!s.itemName) s.itemName = `Референс ${s.name || ''}`.trim();
     }));
     $('.iig-refgen-save')?.addEventListener('click', () => runBusy('Сохранение...', async () => {

@@ -44,3 +44,21 @@ test('the two selected branch feature sets are represented in the combined works
     assert.match(source, /wardrobeHiddenTags: \[\]/);
     assert.match(source, /iig-wardrobe-hide-tags-mode/);
 });
+
+
+test('Fusion opens directly from the SillyTavern top bar without opening Extensions first', () => {
+    assert.match(source, /function mountFusionTopLauncher\(\)/);
+    assert.match(source, /document\.getElementById\('top-settings-holder'\) \|\| document\.getElementById\('top-bar'\)/);
+    assert.match(source, /host\.insertBefore\(launcher, extensionsDrawer\)/);
+    assert.match(source, /button\.addEventListener\('click', \(\) => openFusionWindow\(\)\)/);
+});
+
+test('Fusion opens on a dashboard with direct one-click routes to its main tools', () => {
+    assert.match(source, /function showFusionHome\(/);
+    assert.match(source, /Твоя визуальная мастерская/);
+    assert.match(source, /data-fusion-open-tab="people" data-fusion-open-sub="profiles"/);
+    assert.match(source, /data-fusion-open-tab="prompt" data-fusion-open-sub="generator"/);
+    assert.match(source, /data-fusion-open-tab="wardrobe" data-fusion-open-sub="outfits"/);
+    assert.match(source, /function navigateFusionTo\(tabId, subId\)/);
+    assert.match(css, /\.iig-fusion-home-grid\s*\{[^}]*display:\s*grid/s);
+});

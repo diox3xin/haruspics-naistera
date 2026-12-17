@@ -4946,6 +4946,10 @@ function organizeSettingsTabs() {
 function applySettingsTabs() {
     const root = document.querySelector('#iig-fusion-overlay') || document.querySelector('#iig_settings_root');
     if (!root) return;
+    root.classList.remove('iig-fusion-home-open');
+    const homeButton = root.querySelector('.iig-fusion-home-button');
+    homeButton?.classList.remove('is-active');
+    homeButton?.removeAttribute('aria-current');
     const state = getSettingsUiState();
     const setActive = (button, active) => {
         button.classList.toggle('iig-active', active);
@@ -11030,6 +11034,55 @@ function bindRpgCharacterEvents(container, charProfile) {
 
 let fusionPreviousFocus = null;
 
+function showFusionHome(root = document.getElementById('iig-fusion-overlay')) {
+    if (!root) return;
+    root.classList.add('iig-fusion-home-open');
+    const homeButton = root.querySelector('.iig-fusion-home-button');
+    homeButton?.classList.add('is-active');
+    homeButton?.setAttribute('aria-current', 'page');
+    const title = root.querySelector('#iig-fusion-page-title');
+    const description = root.querySelector('#iig-fusion-page-description');
+    if (title) title.textContent = 'Рабочее пространство';
+    if (description) description.textContent = 'Быстрый доступ ко всем инструментам Haruspics Fusion.';
+}
+
+function navigateFusionTo(tabId, subId) {
+    const tab = SETTINGS_TABS.find(item => item.id === tabId);
+    if (!tab) return false;
+    const state = getSettingsUiState();
+    state.tab = tabId;
+    if (subId && tab.subs.some(item => item.id === subId)) state.sub[tabId] = subId;
+    applySettingsTabs();
+    saveSettings();
+    return true;
+}
+
+function mountFusionTopLauncher() {
+    const host = document.getElementById('top-settings-holder') || document.getElementById('top-bar');
+    if (!host) return null;
+    const existing = document.getElementById('iig-fusion-top-launcher');
+    if (existing) return existing;
+    const launcher = document.createElement('div');
+    launcher.id = 'iig-fusion-top-launcher';
+    launcher.className = host.id === 'top-settings-holder' ? 'drawer iig-fusion-top-launcher' : 'iig-fusion-top-launcher';
+    const toggle = document.createElement('div');
+    toggle.className = 'drawer-toggle';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'iig-fusion-top-launcher-button fa-solid fa-wand-magic-sparkles';
+    button.title = 'Открыть Haruspics Fusion';
+    button.setAttribute('aria-label', 'Открыть Haruspics Fusion');
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-controls', 'iig-fusion-overlay');
+    button.addEventListener('click', () => openFusionWindow());
+    toggle.appendChild(button);
+    launcher.appendChild(toggle);
+    const extensionsDrawer = document.getElementById('extensions-settings-button');
+    if (host.id === 'top-settings-holder' && extensionsDrawer?.parentElement === host) host.insertBefore(launcher, extensionsDrawer);
+    else host.appendChild(launcher);
+    return launcher;
+}
+
 const FUSION_TAB_DESCRIPTIONS = Object.freeze({
     main: 'Провайдеры, параметры генерации и системные настройки.',
     people: 'Профили персонажей, NPC и инструменты создания референсов.',
@@ -11059,7 +11112,8 @@ function openFusionWindow(tabId = null, subId = null) {
             state.sub[tabId] = subId;
         }
     }
-    applySettingsTabs();
+    if (tabId) applySettingsTabs();
+    else showFusionHome(overlay);
     saveSettings();
 
     fusionPreviousFocus = document.activeElement;
@@ -11117,6 +11171,7 @@ function mountFusionApplication(settingsRoot) {
             <div class="iig-fusion-body">
                 <aside class="iig-fusion-sidebar" aria-label="Навигация Haruspics Fusion">
                     <div class="iig-fusion-sidebar-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+                    <button type="button" class="iig-fusion-home-button" aria-label="Главная"><i class="fa-solid fa-house" aria-hidden="true"></i><span>Главная</span></button>
                     <div class="iig-fusion-nav-host"></div>
                     <div class="iig-fusion-sidebar-footer"><span class="iig-fusion-status-dot"></span><span><strong>Локальная конфигурация</strong><small>Настройки сохраняются автоматически</small></span></div>
                 </aside>
@@ -11125,6 +11180,43 @@ function mountFusionApplication(settingsRoot) {
                         <div><span class="iig-fusion-kicker">HARUSPICS / WORKSPACE</span><h1 id="iig-fusion-page-title">Основное</h1><p id="iig-fusion-page-description"></p></div>
                         <div class="iig-fusion-main-mark" aria-hidden="true">02</div>
                     </div>
+                    <section class="iig-fusion-home" aria-label="Главная страница Haruspics Fusion">
+                        <div class="iig-fusion-home-hero">
+                            <div class="iig-fusion-home-hero-copy">
+                                <span class="iig-fusion-kicker">YOUR CREATIVE WORKSPACE</span>
+                                <h2>Твоя визуальная мастерская</h2>
+                                <p>Создавай изображения, собирай образы персонажей и управляй референсами в одном месте.</p>
+                                <div class="iig-fusion-home-actions">
+                                    <button type="button" class="iig-fusion-primary-action" data-fusion-action="studio"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Открыть Image Studio</button>
+                                    <button type="button" class="iig-fusion-secondary-action" data-fusion-open-tab="prompt" data-fusion-open-sub="generator"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i> Создать промпт</button>
+                                </div>
+                            </div>
+                            <div class="iig-fusion-home-art" aria-hidden="true"><span class="iig-fusion-art-orbit iig-fusion-art-orbit-one"></span><span class="iig-fusion-art-orbit iig-fusion-art-orbit-two"></span><i class="fa-solid fa-wand-magic-sparkles"></i><small>FUSION / 02</small></div>
+                        </div>
+                        <div class="iig-fusion-home-section-heading"><div><span class="iig-fusion-kicker">WORKSPACE</span><h2>Быстрый доступ</h2></div><span>Выбери инструмент</span></div>
+                        <div class="iig-fusion-home-grid">
+                            <article class="iig-fusion-home-card iig-fusion-home-card-people"><div class="iig-fusion-home-card-icon"><i class="fa-solid fa-users" aria-hidden="true"></i></div><h3>Персонажи</h3><p>Профили, NPC и визуальные референсы.</p><div class="iig-fusion-home-card-links">
+                                <button type="button" data-fusion-open-tab="people" data-fusion-open-sub="profiles">Профили <i class="fa-solid fa-arrow-right"></i></button>
+                                <button type="button" data-fusion-open-tab="people" data-fusion-open-sub="npc">NPC <i class="fa-solid fa-arrow-right"></i></button>
+                                <button type="button" data-fusion-open-tab="people" data-fusion-open-sub="refgen">API референсов <i class="fa-solid fa-arrow-right"></i></button>
+                            </div></article>
+                            <article class="iig-fusion-home-card iig-fusion-home-card-prompt"><div class="iig-fusion-home-card-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></div><h3>Промпты и стили</h3><p>Собирай запросы и настраивай визуальную подачу.</p><div class="iig-fusion-home-card-links">
+                                <button type="button" data-fusion-open-tab="prompt" data-fusion-open-sub="generator">Генератор промпта <i class="fa-solid fa-arrow-right"></i></button>
+                                <button type="button" data-fusion-open-tab="prompt" data-fusion-open-sub="style">Стили и негативы <i class="fa-solid fa-arrow-right"></i></button>
+                            </div></article>
+                            <article class="iig-fusion-home-card iig-fusion-home-card-wardrobe"><div class="iig-fusion-home-card-icon"><i class="fa-solid fa-shirt" aria-hidden="true"></i></div><h3>Гардероб</h3><p>Одежда, причёски, аксессуары и макияж.</p><div class="iig-fusion-home-card-links">
+                                <button type="button" data-fusion-open-tab="wardrobe" data-fusion-open-sub="outfits">Наряды <i class="fa-solid fa-arrow-right"></i></button>
+                                <button type="button" data-fusion-open-tab="wardrobe" data-fusion-open-sub="hair">Причёски <i class="fa-solid fa-arrow-right"></i></button>
+                                <button type="button" data-fusion-open-tab="wardrobe" data-fusion-open-sub="accessories">Аксессуары <i class="fa-solid fa-arrow-right"></i></button>
+                                <button type="button" data-fusion-open-tab="wardrobe" data-fusion-open-sub="makeup">Макияж <i class="fa-solid fa-arrow-right"></i></button>
+                            </div></article>
+                            <article class="iig-fusion-home-card iig-fusion-home-card-settings"><div class="iig-fusion-home-card-icon"><i class="fa-solid fa-sliders" aria-hidden="true"></i></div><h3>Настройки генерации</h3><p>Подключение провайдеров, размер и поведение генерации.</p><div class="iig-fusion-home-card-links">
+                                <button type="button" data-fusion-open-tab="main" data-fusion-open-sub="api">API и модели <i class="fa-solid fa-arrow-right"></i></button>
+                                <button type="button" data-fusion-open-tab="main" data-fusion-open-sub="display">Отображение <i class="fa-solid fa-arrow-right"></i></button>
+                                <button type="button" data-fusion-open-tab="main" data-fusion-open-sub="errors">Повторы и логи <i class="fa-solid fa-arrow-right"></i></button>
+                            </div></article>
+                        </div>
+                    </section>
                     <div class="iig-fusion-preset-host"></div>
                     <div class="iig-fusion-pane-host"></div>
                 </main>
@@ -11132,6 +11224,7 @@ function mountFusionApplication(settingsRoot) {
         </section>`;
 
     document.body.appendChild(overlay);
+    mountFusionTopLauncher();
     overlay.querySelector('.iig-fusion-nav-host').appendChild(nav);
     overlay.querySelector('.iig-fusion-pane-host').appendChild(panes);
     if (enableLabel) {
@@ -11147,6 +11240,16 @@ function mountFusionApplication(settingsRoot) {
     settingsRoot.dataset.fusionMounted = 'true';
 
     settingsRoot.querySelector('#iig_open_fusion_btn')?.addEventListener('click', () => openFusionWindow());
+    overlay.querySelector('.iig-fusion-home-button')?.addEventListener('click', () => showFusionHome(overlay));
+    overlay.addEventListener('click', event => {
+        const route = event.target.closest?.('[data-fusion-open-tab]');
+        if (route) { navigateFusionTo(route.dataset.fusionOpenTab, route.dataset.fusionOpenSub); return; }
+        const studioAction = event.target.closest?.('[data-fusion-action="studio"]');
+        if (studioAction) {
+            const opened = studioController?.open?.();
+            if (!opened) navigateFusionTo('main', 'studio');
+        }
+    });
     overlay.querySelector('.iig-fusion-close')?.addEventListener('click', closeFusionWindow);
     overlay.addEventListener('click', event => {
         if (event.target === overlay) closeFusionWindow();
@@ -11161,6 +11264,7 @@ function mountFusionApplication(settingsRoot) {
     });
 
     applySettingsTabs();
+    showFusionHome(overlay);
     refreshFusionWindowHeader(overlay);
     return overlay;
 }

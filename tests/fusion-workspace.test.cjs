@@ -62,3 +62,20 @@ test('Fusion opens on a dashboard with direct one-click routes to its main tools
     assert.match(source, /function navigateFusionTo\(tabId, subId\)/);
     assert.match(css, /\.iig-fusion-home-grid\s*\{[^}]*display:\s*grid/s);
 });
+
+
+test('mobile has a visible body-level launcher independent of the hidden SillyTavern settings drawer', () => {
+    assert.match(source, /function mountFusionMobileLauncher\(\)/);
+    assert.match(source, /button\.id = 'iig-fusion-mobile-launcher'/);
+    assert.match(source, /document\.body\.appendChild\(button\)/);
+    assert.match(source, /mountFusionMobileLauncher\(\);/);
+    assert.match(source, /button\.addEventListener\('click', \(\) => openFusionWindow\(\)\)/);
+    assert.match(css, /\.iig-fusion-mobile-launcher\s*\{[^}]*position:\s*fixed/s);
+});
+
+test('Fusion main content scrolls as one page on desktop and mobile', () => {
+    assert.match(css, /\.iig-fusion-main\s*\{[^}]*overflow-y:\s*auto/s);
+    assert.match(css, /-webkit-overflow-scrolling:\s*touch/);
+    assert.match(css, /\.iig-fusion-pane-host\s*\{[^}]*overflow:\s*visible/s);
+    assert.match(css, /height:\s*100vh;\s*height:\s*100dvh/);
+});

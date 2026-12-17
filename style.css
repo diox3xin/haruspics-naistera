@@ -4653,3 +4653,61 @@ body.iig-fusion-window-open { overflow: hidden !important; }
     .iig-pp-body { padding: 10px 11px 12px; }
     .iig-pp .iig-prompt-value { min-height: 104px; font-size: 12.5px; }
 }
+
+
+/* Reference generator: optional use of the active style from extension settings. */
+.iig-refgen-style-option {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--iig-wr-accent) 28%, transparent);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--iig-wr-accent) 7%, transparent);
+}
+.iig-refgen-style-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    margin: 0;
+    cursor: pointer;
+    color: var(--iig-wr-text);
+}
+.iig-refgen-style-toggle > input {
+    flex: 0 0 auto;
+    margin: 3px 0 0;
+    accent-color: var(--iig-wr-accent);
+}
+.iig-refgen-style-toggle > span {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+.iig-refgen-style-toggle strong {
+    color: var(--iig-wr-text);
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.35;
+}
+.iig-refgen-style-toggle small {
+    color: color-mix(in srgb, var(--iig-wr-text) 68%, transparent);
+    font-size: 11px;
+    line-height: 1.4;
+}
+.iig-refgen-style-current {
+    padding-left: 24px;
+    color: color-mix(in srgb, var(--iig-wr-text) 68%, transparent);
+    font-size: 11px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+.iig-refgen-style-current i {
+    margin-right: 4px;
+    color: var(--iig-wr-accent);
+}
+.iig-refgen-style-toggle > input:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 600px) {
+    .iig-refgen-style-option { padding: 9px 10px; }
+    .iig-refgen-style-current { padding-left: 23px; }
+}

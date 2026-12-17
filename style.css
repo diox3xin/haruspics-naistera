@@ -3991,3 +3991,165 @@ body.iig-fusion-window-open { overflow: hidden !important; }
     .iig-settings .iig-fusion-launcher,
     .iig-fusion-close { transition: none; }
 }
+
+
+/* Fusion 2.0 — direct access and a real home screen */
+.iig-fusion-top-launcher {
+    flex: 0 0 44px !important;
+    width: 44px !important;
+    min-width: 44px;
+}
+.iig-fusion-top-launcher .drawer-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+}
+.iig-fusion-top-launcher-button {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid rgba(182,154,255,.32);
+    border-radius: 11px;
+    background: linear-gradient(145deg, rgba(151,116,218,.22), rgba(91,67,133,.13));
+    color: #d3c0ff;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.iig-fusion-top-launcher-button:hover {
+    transform: translateY(-1px);
+    border-color: rgba(195,171,255,.75);
+    background: rgba(151,116,218,.3);
+}
+.iig-fusion-home-button {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    min-height: 43px;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: #aaa1b7;
+    font-size: 12px;
+    font-weight: 650;
+    text-align: left;
+    cursor: pointer;
+}
+.iig-fusion-home-button i { width: 17px; color: #a997c7; text-align: center; }
+.iig-fusion-home-button:hover,
+.iig-fusion-home-button.is-active {
+    border-color: rgba(182,154,255,.24);
+    background: linear-gradient(100deg, rgba(151,116,218,.2), rgba(151,116,218,.06));
+    color: #f4efff;
+}
+.iig-fusion-home-button.is-active { box-shadow: inset 2px 0 #b69aff; }
+.iig-fusion-home { display: none; }
+.iig-fusion-home-open .iig-fusion-home { display: block; }
+.iig-fusion-home-open .iig-fusion-preset-host,
+.iig-fusion-home-open .iig-fusion-pane-host { display: none; }
+.iig-fusion-home-open .iig-fusion-main-heading { margin-bottom: 12px; }
+.iig-fusion-home-open .iig-fusion-main-heading p { max-width: 560px; }
+.iig-fusion-home-hero {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 28px;
+    min-height: 220px;
+    margin-bottom: 25px;
+    padding: clamp(22px,3vw,38px);
+    overflow: hidden;
+    border: 1px solid rgba(182,154,255,.2);
+    border-radius: 18px;
+    background:
+        radial-gradient(ellipse at 86% 44%, rgba(147,111,219,.26), transparent 34%),
+        linear-gradient(112deg, #282036 0%, #211a2d 52%, #17141f 100%);
+}
+.iig-fusion-home-hero-copy { position: relative; z-index: 1; max-width: 620px; }
+.iig-fusion-home-hero h2 { margin: 0 0 10px; color: #f7f2ff; font-size: clamp(25px,3vw,38px); font-weight: 720; letter-spacing: -.04em; line-height: 1.1; }
+.iig-fusion-home-hero p { max-width: 550px; margin: 0; color: #b8aec8; font-size: 13px; line-height: 1.65; }
+.iig-fusion-home-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 21px; }
+.iig-fusion-primary-action,
+.iig-fusion-secondary-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 42px;
+    padding: 10px 15px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform .16s ease, background .16s ease, border-color .16s ease;
+}
+.iig-fusion-primary-action { border: 1px solid rgba(204,184,255,.5); background: linear-gradient(120deg,#9b79d4,#7555ae); color: #fff; box-shadow: 0 8px 22px rgba(112,78,171,.2); }
+.iig-fusion-secondary-action { border: 1px solid rgba(255,255,255,.13); background: rgba(255,255,255,.045); color: #e3d9f3; }
+.iig-fusion-primary-action:hover,
+.iig-fusion-secondary-action:hover { transform: translateY(-1px); }
+.iig-fusion-secondary-action:hover { border-color: rgba(182,154,255,.4); background: rgba(182,154,255,.1); }
+.iig-fusion-home-art { position: relative; display: grid; place-items: center; flex: 0 0 185px; width: 185px; height: 165px; color: #d8c6ff; }
+.iig-fusion-home-art > i { position: relative; z-index: 1; font-size: 55px; filter: drop-shadow(0 0 22px rgba(183,149,255,.65)); }
+.iig-fusion-home-art small { position: absolute; bottom: 1px; color: rgba(214,198,245,.56); font-size: 8px; letter-spacing: .24em; }
+.iig-fusion-art-orbit { position: absolute; display: block; width: 140px; height: 140px; border: 1px solid rgba(195,168,255,.28); border-radius: 50%; transform: rotate(-24deg) scaleY(.42); }
+.iig-fusion-art-orbit-one { box-shadow: 0 0 25px rgba(158,123,220,.1); }
+.iig-fusion-art-orbit-two { width: 180px; height: 180px; transform: rotate(52deg) scaleY(.42); border-color: rgba(195,168,255,.15); }
+.iig-fusion-home-section-heading { display: flex; align-items: end; justify-content: space-between; gap: 15px; margin: 0 0 13px; }
+.iig-fusion-home-section-heading .iig-fusion-kicker { margin-bottom: 4px; }
+.iig-fusion-home-section-heading h2 { margin: 0; color: #eee8f8; font-size: 19px; font-weight: 680; letter-spacing: -.02em; }
+.iig-fusion-home-section-heading > span { color: #847a91; font-size: 10px; }
+.iig-fusion-home-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding-bottom: 12px; }
+.iig-fusion-home-card {
+    min-width: 0;
+    padding: 18px 19px 15px;
+    border: 1px solid rgba(255,255,255,.08);
+    border-radius: 14px;
+    background: linear-gradient(145deg,rgba(255,255,255,.045),rgba(255,255,255,.018));
+    transition: border-color .16s ease, transform .16s ease, background .16s ease;
+}
+.iig-fusion-home-card:hover { transform: translateY(-1px); border-color: rgba(182,154,255,.22); background: linear-gradient(145deg,rgba(182,154,255,.075),rgba(255,255,255,.018)); }
+.iig-fusion-home-card-icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 12px; border: 1px solid rgba(182,154,255,.18); border-radius: 10px; background: rgba(182,154,255,.09); color: #c8b3f1; }
+.iig-fusion-home-card h3 { margin: 0 0 5px; color: #eee8f8; font-size: 14px; font-weight: 680; }
+.iig-fusion-home-card > p { min-height: 30px; margin: 0 0 12px; color: #91879e; font-size: 10px; line-height: 1.5; }
+.iig-fusion-home-card-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.iig-fusion-home-card-links button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 30px;
+    padding: 6px 9px;
+    border: 1px solid rgba(255,255,255,.075);
+    border-radius: 8px;
+    background: rgba(0,0,0,.12);
+    color: #c9bed9;
+    font-size: 10px;
+    cursor: pointer;
+}
+.iig-fusion-home-card-links button i { color: #a991d8; font-size: 9px; }
+.iig-fusion-home-card-links button:hover { border-color: rgba(182,154,255,.32); background: rgba(182,154,255,.09); color: #f4efff; }
+@media (max-width: 1050px) {
+    .iig-fusion-home-art { flex-basis: 135px; width: 135px; }
+    .iig-fusion-home-hero { gap: 15px; }
+}
+@media (max-width: 760px) {
+    .iig-fusion-home-hero { min-height: 0; padding: 22px; }
+    .iig-fusion-home-art { display: none; }
+    .iig-fusion-home-grid { grid-template-columns: minmax(0,1fr); }
+    .iig-fusion-home-card > p { min-height: 0; }
+}
+@media (max-width: 600px) {
+    .iig-fusion-top-launcher { flex-basis: 38px !important; width: 38px !important; min-width: 38px; }
+    .iig-fusion-top-launcher-button { width: 32px; height: 32px; font-size: 13px; }
+    .iig-fusion-home-hero { padding: 18px; margin-bottom: 19px; }
+    .iig-fusion-home-hero h2 { font-size: 25px; }
+    .iig-fusion-home-actions { align-items: stretch; }
+    .iig-fusion-primary-action,
+    .iig-fusion-secondary-action { flex: 1 1 100%; }
+    .iig-fusion-home-card { padding: 15px; }
+}

@@ -5314,6 +5314,262 @@ function bindRpgCharacterEvents(container, charProfile) {
     });
 }
 
+
+function refreshFusionWorkspaceOverview(root) {
+    if (!root) return;
+    const settings = getSettings();
+    const providerNames = {
+        openai: 'OpenAI Images',
+        'openai-chat': 'OpenAI Chat',
+        gemini: 'Google Gemini',
+        naistera: 'Naistera',
+        novelai: 'NovelAI',
+        'novelai-direct': 'NovelAI Direct',
+    };
+    const provider = providerNames[settings.apiType] || settings.apiType || 'Не выбран';
+    const model = settings.apiType === 'naistera'
+        ? settings.naisteraModel
+        : (settings.model || settings.novelaiModel || '');
+    const characters = Object.keys(settings.characterReferenceLibrary?.characters || {}).length;
+    const styles = Array.isArray(settings.styleGalleryItems) ? settings.styleGalleryItems.length : 0;
+    const wardrobe = Array.isArray(settings.wardrobeItems) ? settings.wardrobeItems.length : 0;
+    const setText = (selector, value) => {
+        const element = root.querySelector(selector);
+        if (element) element.textContent = value;
+    };
+
+    setText('#iig_overview_provider', provider);
+    setText('#iig_overview_model', model ? 'Модель: ' + model : 'Модель не выбрана');
+    setText('#iig_overview_characters', String(characters));
+    setText('#iig_overview_styles', String(styles));
+    setText('#iig_overview_wardrobe', String(wardrobe));
+    setText('#iig_workspace_status', settings.enabled ? 'Генерация включена' : 'Генерация выключена');
+
+    const enabledBadge = root.querySelector('#iig_overview_enabled');
+    if (enabledBadge) {
+        enabledBadge.textContent = settings.enabled ? 'Активна' : 'Отключена';
+        enabledBadge.classList.toggle('is-enabled', !!settings.enabled);
+    }
+    const statusDot = root.querySelector('.iig-status-dot');
+    if (statusDot) statusDot.classList.toggle('is-disabled', !settings.enabled);
+}
+
+function activateFusionWorkspaceTab(root, tabId) {
+    if (!root) return;
+    const pages = Array.from(root.querySelectorAll('[data-iig-page]'));
+    const activePage = pages.find(page => page.dataset.iigPage === tabId);
+    if (!activePage) return;
+
+    pages.forEach(page => page.classList.toggle('is-active', page === activePage));
+    root.querySelectorAll('.iig-nav-link').forEach(button => {
+        const isActive = button.dataset.iigTab === tabId;
+        button.classList.toggle('is-active', isActive);
+        if (isActive) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+    });
+
+    const title = root.querySelector('#iig_workspace_page_title');
+    const description = root.querySelector('#iig_workspace_page_description');
+    if (title) title.textContent = activePage.dataset.pageTitle || 'Haruspics Fusion';
+    if (description) description.textContent = activePage.dataset.pageDescription || '';
+
+    const search = root.querySelector('#iig_workspace_search');
+    if (search) search.value = '';
+    activePage.querySelectorAll('.iig-search-hidden').forEach(section => section.classList.remove('iig-search-hidden'));
+    const emptyState = activePage.querySelector('.iig-search-empty');
+    if (emptyState) emptyState.hidden = true;
+
+    root.dataset.activeIigTab = tabId;
+    refreshFusionWorkspaceOverview(root);
+}
+
+function mountFusionWorkspace(root) {
+    if (!root || root.dataset.fusionWorkspace === 'true') return;
+    const drawerContent = root.querySelector('.inline-drawer-content');
+    if (!drawerContent) return;
+
+    const enableInput = drawerContent.querySelector('#iig_enabled');
+    const enableLabel = enableInput?.closest('label');
+    const sections = Array.from(drawerContent.querySelectorAll(':scope > .iig-collapsible'));
+    if (!sections.length) return;
+
+    const sectionGroups = {
+        display_mode: 'studio',
+        api: 'providers',
+        prompt_generator: 'studio',
+        style: 'studio',
+        avatars: 'characters',
+        wardrobe_char: 'characters',
+        wardrobe_user: 'persona',
+        wardrobe_inject: 'context',
+        hairstyle_char: 'characters',
+        hairstyle_user: 'persona',
+        hairstyle_mode: 'context',
+        vision: 'context',
+        refgen: 'context',
+        npc: 'characters',
+        character_library: 'characters',
+        errors: 'advanced',
+    };
+
+    const pageDefinitions = [
+        { id: 'overview', label: 'Обзор', icon: 'fa-house', title: 'Обзор', description: 'Центр управления вашей визуальной мастерской.', eyebrow: 'WORKSPACE' },
+        { id: 'providers', label: 'Провайдеры', icon: 'fa-plug', title: 'Провайдеры', description: 'Подключения, модели, API-ключи и пресеты генерации.', eyebrow: 'CONNECTIONS' },
+        { id: 'studio', label: 'Студия', icon: 'fa-wand-magic-sparkles', title: 'Студия изображений', description: 'Параметры генерации, режим отображения и визуальные стили.', eyebrow: 'IMAGE WORKFLOW' },
+        { id: 'characters', label: 'Персонажи', icon: 'fa-users', title: 'Библиотека персонажей', description: 'Профили, аватары, NPC, одежда и причёски персонажей.', eyebrow: 'CHARACTER LIBRARY' },
+        { id: 'persona', label: 'Мой образ', icon: 'fa-user', title: 'Ваш образ', description: 'Референсы, гардероб и причёски пользователя.', eyebrow: 'PERSONAL PROFILE' },
+        { id: 'context', label: 'Контекст', icon: 'fa-sliders', title: 'Контекст и референсы', description: 'Управление передачей образов, Vision и генератором референсов.', eyebrow: 'CONTEXT TOOLS' },
+        { id: 'advanced', label: 'Система', icon: 'fa-shield-halved', title: 'Системные настройки', description: 'Повторы запросов, таймауты и диагностика.', eyebrow: 'SYSTEM' },
+    ];
+
+    const workspace = document.createElement('div');
+    workspace.className = 'iig-workspace';
+    workspace.innerHTML =
+        '<aside class="iig-sidebar" aria-label="Навигация Haruspics Fusion">' +
+            '<div class="iig-brand">' +
+                '<span class="iig-brand-mark"><i class="fa-solid fa-wand-magic-sparkles"></i></span>' +
+                '<span class="iig-brand-copy"><strong>HARUSPICS</strong><small>FUSION <b>2.0</b></small></span>' +
+            '</div>' +
+            '<div class="iig-sidebar-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>' +
+            '<nav class="iig-nav" aria-label="Разделы расширения"></nav>' +
+            '<div class="iig-sidebar-footer">' +
+                '<span class="iig-status-dot"></span>' +
+                '<span><strong id="iig_workspace_status">Проверка состояния</strong><small>Локальная конфигурация</small></span>' +
+            '</div>' +
+        '</aside>' +
+        '<main class="iig-main">' +
+            '<header class="iig-main-header">' +
+                '<div class="iig-main-heading">' +
+                    '<span class="iig-kicker">CREATIVE WORKSPACE</span>' +
+                    '<h2 id="iig_workspace_page_title">Обзор</h2>' +
+                    '<p id="iig_workspace_page_description">Центр управления вашей визуальной мастерской.</p>' +
+                '</div>' +
+                '<div class="iig-main-actions">' +
+                    '<label class="iig-search-wrap" for="iig_workspace_search">' +
+                        '<i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>' +
+                        '<input id="iig_workspace_search" type="search" autocomplete="off" spellcheck="false" placeholder="Поиск в разделе..." aria-label="Поиск настроек в текущем разделе">' +
+                    '</label>' +
+                    '<div class="iig-enable-slot"></div>' +
+                '</div>' +
+            '</header>' +
+            '<div class="iig-pages"></div>' +
+        '</main>';
+
+    drawerContent.replaceChildren(workspace);
+    root.dataset.fusionWorkspace = 'true';
+
+    if (enableLabel) {
+        enableLabel.classList.add('iig-enable-control');
+        enableLabel.removeAttribute('style');
+        const labelText = enableLabel.querySelector('span');
+        if (labelText) labelText.textContent = 'Генерация включена';
+        workspace.querySelector('.iig-enable-slot')?.appendChild(enableLabel);
+    }
+
+    const nav = workspace.querySelector('.iig-nav');
+    const pagesContainer = workspace.querySelector('.iig-pages');
+
+    pageDefinitions.forEach((page, index) => {
+        const navButton = document.createElement('button');
+        navButton.type = 'button';
+        navButton.className = 'iig-nav-link';
+        navButton.dataset.iigTab = page.id;
+        navButton.setAttribute('aria-controls', 'iig-page-' + page.id);
+        navButton.setAttribute('aria-label', page.label);
+        navButton.innerHTML =
+            '<i class="fa-solid ' + page.icon + '" aria-hidden="true"></i>' +
+            '<span>' + page.label + '</span>' +
+            '<i class="fa-solid fa-chevron-right iig-nav-chevron" aria-hidden="true"></i>';
+        nav.appendChild(navButton);
+
+        const panel = document.createElement('section');
+        panel.className = 'iig-page';
+        panel.id = 'iig-page-' + page.id;
+        panel.dataset.iigPage = page.id;
+        panel.dataset.pageTitle = page.title;
+        panel.dataset.pageDescription = page.description;
+
+        if (page.id === 'overview') {
+            panel.innerHTML =
+                '<section class="iig-welcome-card">' +
+                    '<div class="iig-welcome-copy">' +
+                        '<span class="iig-kicker">HARUSPICS FUSION / CREATIVE SUITE</span>' +
+                        '<h3>Истории заслуживают выразительных образов</h3>' +
+                        '<p>Управляйте генерацией, персонажами и визуальными референсами в одном продуманном пространстве.</p>' +
+                        '<div class="iig-welcome-actions">' +
+                            '<button type="button" class="iig-primary-action" data-iig-tab="studio"><i class="fa-solid fa-wand-magic-sparkles"></i> Открыть студию</button>' +
+                            '<button type="button" class="iig-secondary-action" data-iig-tab="characters"><i class="fa-solid fa-users"></i> Персонажи</button>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="iig-welcome-art" aria-hidden="true"><span class="iig-orbit iig-orbit-one"></span><span class="iig-orbit iig-orbit-two"></span><span class="iig-art-star">✦</span><span class="iig-art-spark iig-art-spark-one">✧</span><span class="iig-art-spark iig-art-spark-two">✦</span></div>' +
+                '</section>' +
+                '<div class="iig-overview-grid">' +
+                    '<article class="iig-stat-card"><span class="iig-stat-icon"><i class="fa-solid fa-plug"></i></span><div class="iig-stat-copy"><span class="iig-stat-label">АКТИВНЫЙ ПРОВАЙДЕР</span><strong id="iig_overview_provider">—</strong><small id="iig_overview_model">Модель не выбрана</small></div><button type="button" class="iig-stat-link" data-iig-tab="providers" aria-label="Настроить провайдера"><i class="fa-solid fa-arrow-up-right-from-square"></i></button></article>' +
+                    '<article class="iig-stat-card"><span class="iig-stat-icon"><i class="fa-solid fa-users"></i></span><div class="iig-stat-copy"><span class="iig-stat-label">ПЕРСОНАЖИ</span><strong id="iig_overview_characters">0</strong><small>Профилей в библиотеке</small></div><button type="button" class="iig-stat-link" data-iig-tab="characters" aria-label="Открыть персонажей"><i class="fa-solid fa-arrow-up-right-from-square"></i></button></article>' +
+                    '<article class="iig-stat-card"><span class="iig-stat-icon"><i class="fa-solid fa-palette"></i></span><div class="iig-stat-copy"><span class="iig-stat-label">СТИЛИ</span><strong id="iig_overview_styles">0</strong><small>Сохранённых вариантов</small></div><button type="button" class="iig-stat-link" data-iig-tab="studio" aria-label="Открыть стили"><i class="fa-solid fa-arrow-up-right-from-square"></i></button></article>' +
+                    '<article class="iig-stat-card"><span class="iig-stat-icon"><i class="fa-solid fa-shirt"></i></span><div class="iig-stat-copy"><span class="iig-stat-label">ГАРДЕРОБ</span><strong id="iig_overview_wardrobe">0</strong><small>Элементов одежды</small></div><button type="button" class="iig-stat-link" data-iig-tab="characters" aria-label="Открыть гардероб"><i class="fa-solid fa-arrow-up-right-from-square"></i></button></article>' +
+                '</div>' +
+                '<div class="iig-overview-lower">' +
+                    '<article class="iig-overview-panel"><div class="iig-panel-heading"><div><span class="iig-kicker">QUICK ACCESS</span><h3>Быстрый доступ</h3></div><span id="iig_overview_enabled" class="iig-state-pill">Проверка</span></div><div class="iig-quick-links">' +
+                        '<button type="button" data-iig-tab="providers"><i class="fa-solid fa-plug"></i><span><strong>Подключения</strong><small>API и модели</small></span><i class="fa-solid fa-chevron-right"></i></button>' +
+                        '<button type="button" data-iig-tab="characters"><i class="fa-solid fa-user-group"></i><span><strong>Персонажи</strong><small>Профили и референсы</small></span><i class="fa-solid fa-chevron-right"></i></button>' +
+                        '<button type="button" data-iig-tab="persona"><i class="fa-solid fa-user"></i><span><strong>Мой образ</strong><small>Личный гардероб</small></span><i class="fa-solid fa-chevron-right"></i></button>' +
+                        '<button type="button" data-iig-tab="context"><i class="fa-solid fa-sliders"></i><span><strong>Контекст</strong><small>Передача референсов</small></span><i class="fa-solid fa-chevron-right"></i></button>' +
+                    '</div></article>' +
+                    '<article class="iig-overview-panel"><div class="iig-panel-heading"><div><span class="iig-kicker">GETTING STARTED</span><h3>С чего начать</h3></div><i class="fa-solid fa-sparkles iig-panel-decoration"></i></div><ol class="iig-step-list">' +
+                        '<li><span>01</span><div><strong>Подключите провайдера</strong><small>Выберите сервис и проверьте настройки API.</small></div></li>' +
+                        '<li><span>02</span><div><strong>Добавьте референсы</strong><small>Создайте профили персонажей и сохраните образы.</small></div></li>' +
+                        '<li><span>03</span><div><strong>Настройте стиль</strong><small>Подберите параметры и шаблоны промптов.</small></div></li>' +
+                    '</ol></article>' +
+                '</div>';
+        } else {
+            panel.innerHTML =
+                '<div class="iig-page-intro"><div><span class="iig-kicker">' + page.eyebrow + '</span><h3>' + page.title + '</h3><p>' + page.description + '</p></div><span class="iig-page-index">' + String(index).padStart(2, '0') + '</span></div>' +
+                '<div class="iig-page-sections" data-iig-sections="' + page.id + '"></div>' +
+                '<div class="iig-search-empty" hidden><i class="fa-solid fa-magnifying-glass"></i><strong>Ничего не найдено</strong><span>Попробуйте изменить поисковый запрос.</span></div>';
+        }
+
+        pagesContainer.appendChild(panel);
+    });
+
+    sections.forEach(section => {
+        const pageId = sectionGroups[section.dataset.sectionId] || 'advanced';
+        const target = workspace.querySelector('[data-iig-sections="' + pageId + '"]');
+        if (target) target.appendChild(section);
+    });
+
+    workspace.addEventListener('click', event => {
+        const trigger = event.target.closest('[data-iig-tab]');
+        if (!trigger || !workspace.contains(trigger)) return;
+        event.preventDefault();
+        activateFusionWorkspaceTab(root, trigger.dataset.iigTab);
+    });
+
+    const searchInput = workspace.querySelector('#iig_workspace_search');
+    searchInput?.addEventListener('input', () => {
+        const activePage = Array.from(workspace.querySelectorAll('[data-iig-page]')).find(page => page.classList.contains('is-active'));
+        if (!activePage || activePage.dataset.iigPage === 'overview') return;
+        const query = searchInput.value.trim().toLocaleLowerCase();
+        const sectionCards = Array.from(activePage.querySelectorAll('.iig-collapsible'));
+        let matches = 0;
+        sectionCards.forEach(section => {
+            const isMatch = !query || section.textContent.toLocaleLowerCase().includes(query);
+            section.classList.toggle('iig-search-hidden', !isMatch);
+            if (isMatch) matches += 1;
+        });
+        const emptyState = activePage.querySelector('.iig-search-empty');
+        if (emptyState) emptyState.hidden = !query || matches > 0;
+    });
+
+    enableInput?.addEventListener('change', () => refreshFusionWorkspaceOverview(root));
+    workspace.querySelector('#iig_api_type')?.addEventListener('change', () => refreshFusionWorkspaceOverview(root));
+    workspace.querySelector('#iig_model')?.addEventListener('change', () => refreshFusionWorkspaceOverview(root));
+    workspace.querySelector('#iig_naistera_model')?.addEventListener('change', () => refreshFusionWorkspaceOverview(root));
+
+    activateFusionWorkspaceTab(root, 'overview');
+}
+
+
 function createSettingsUI() {
     const settings = getSettings();
     const container = document.getElementById('extensions_settings');
@@ -5323,7 +5579,7 @@ function createSettingsUI() {
         <div class="iig-settings" id="iig_settings_root">
             <div class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">
-                    <b>🎨 Inline Image Generation v3.0</b>
+                    <b class="iig-drawer-title"><span class="iig-drawer-mark"><i class="fa-solid fa-wand-magic-sparkles"></i></span><span>Haruspics Fusion <small>2.0</small></span></b>
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                 </div>
                 <div class="inline-drawer-content">
@@ -5889,6 +6145,7 @@ function createSettingsUI() {
     `;
 
     container.insertAdjacentHTML('beforeend', html);
+    mountFusionWorkspace(document.getElementById('iig_settings_root'));
 
     bindSettingsEvents();
     initCollapsibleSections();

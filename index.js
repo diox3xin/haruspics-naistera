@@ -494,6 +494,27 @@ function populateModelSelect(selectEl, items, { bucket, selectedValue = '', plac
     const recentSet = new Set(recentItems.map(item => item.id));
     const restItems = sorted.filter(item => !recentSet.has(item.id));
 
+    // The main image model uses an input + datalist so users can enter provider-specific IDs
+    // that are not exposed by GET /v1/models. Other model pickers remain native selects.
+    const datalist = selectEl.tagName === 'INPUT'
+        ? document.getElementById(`${selectEl.id}_options`)
+        : null;
+    if (datalist) {
+        datalist.innerHTML = '';
+        const appendOptions = (list) => {
+            for (const item of list) {
+                const opt = document.createElement('option');
+                opt.value = item.id;
+                opt.label = item.label;
+                datalist.appendChild(opt);
+            }
+        };
+        appendOptions(recentItems);
+        appendOptions(restItems);
+        selectEl.value = selected;
+        return;
+    }
+
     selectEl.innerHTML = '';
     if (placeholder !== null) {
         const emptyOpt = document.createElement('option');
@@ -11445,9 +11466,8 @@ function createSettingsUI(replaceTarget = null) {
 
                             <div class="flex-row ${['naistera', 'novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}" id="iig_standard_model_row">
                                 <label>Модель</label>
-                                <select id="iig_model" class="flex1">
-                                    ${settings.model ? `<option value="${escapeHtml(settings.model)}" selected>${escapeHtml(settings.model)}</option>` : '<option value="">Выберите модель</option>'}
-                                </select>
+                                <input type="text" id="iig_model" class="text_pole flex1" list="iig_model_options" value="${escapeHtml(settings.model || '')}" placeholder="Выберите или введите ID модели" autocomplete="off">
+                                <datalist id="iig_model_options"></datalist>
                                 <div class="menu_button iig-refresh-btn" id="iig_refresh_models" title="Обновить список моделей"><i class="fa-solid fa-arrows-rotate"></i></div>
                             </div>
 

@@ -7377,9 +7377,9 @@ async function generateImageWithRetry(prompt, style, onStatusUpdate, options = {
             const genOptions = { ...options, signal: timeoutController.signal };
 
             const isRouterApi = isRouterEndpoint(settings.endpoint);
-            const isPlusVibeImageExt = /plusvibeapi\\.ru$/i.test((() => {
+            const isPlusVibeImageExt = /plusvibeapi\.ru$/i.test((() => {
                 try { return new URL(settings.endpoint).hostname; } catch { return ''; }
-            })()) && /gemini-3\\.1-flash-lite-image-ext/i.test(String(settings.model || ''));
+            })()) && /gemini-3\.1-flash-lite-image-ext/i.test(String(settings.model || ''));
             if (isPlusVibeImageExt) {
                 return await generateImagePlusVibeMedia(prompt, style, refData, genOptions);
             }

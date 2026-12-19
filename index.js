@@ -494,27 +494,6 @@ function populateModelSelect(selectEl, items, { bucket, selectedValue = '', plac
     const recentSet = new Set(recentItems.map(item => item.id));
     const restItems = sorted.filter(item => !recentSet.has(item.id));
 
-    // The main image model uses an input + datalist so users can enter provider-specific IDs
-    // that are not exposed by GET /v1/models. Other model pickers remain native selects.
-    const datalist = selectEl.tagName === 'INPUT'
-        ? document.getElementById(`${selectEl.id}_options`)
-        : null;
-    if (datalist) {
-        datalist.innerHTML = '';
-        const appendOptions = (list) => {
-            for (const item of list) {
-                const opt = document.createElement('option');
-                opt.value = item.id;
-                opt.label = item.label;
-                datalist.appendChild(opt);
-            }
-        };
-        appendOptions(recentItems);
-        appendOptions(restItems);
-        selectEl.value = selected;
-        return;
-    }
-
     selectEl.innerHTML = '';
     if (placeholder !== null) {
         const emptyOpt = document.createElement('option');
@@ -11466,9 +11445,14 @@ function createSettingsUI(replaceTarget = null) {
 
                             <div class="flex-row ${['naistera', 'novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}" id="iig_standard_model_row">
                                 <label>Модель</label>
-                                <input type="text" id="iig_model" class="text_pole flex1" list="iig_model_options" value="${escapeHtml(settings.model || '')}" placeholder="Выберите или введите ID модели" autocomplete="off">
-                                <datalist id="iig_model_options"></datalist>
+                                <select id="iig_model" class="flex1">
+                                    ${settings.model ? `<option value="${escapeHtml(settings.model)}" selected>${escapeHtml(settings.model)}</option>` : '<option value="">Выберите модель</option>'}
+                                </select>
                                 <div class="menu_button iig-refresh-btn" id="iig_refresh_models" title="Обновить список моделей"><i class="fa-solid fa-arrows-rotate"></i></div>
+                            </div>
+                            <div class="flex-row ${['naistera', 'novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}" id="iig_manual_model_row">
+                                <label for="iig_manual_model">ID вручную</label>
+                                <input type="text" id="iig_manual_model" class="text_pole flex1" value="" placeholder="ID модели, если её нет в списке" autocomplete="off">
                             </div>
 
                             <div id="iig_novelai_section" class="${!['novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}">
@@ -12336,10 +12320,22 @@ function bindSettingsEvents() {
 
     document.getElementById('iig_model')?.addEventListener('change', (e) => {
         settings.model = e.target.value;
+        const manualInput = document.getElementById('iig_manual_model');
+        if (manualInput) manualInput.value = '';
         if (settings.model) recordRecentModel('image', settings.model);
         saveSettings();
         const select = e.target;
         populateModelSelect(select, select._iigModelItems || [], { bucket: 'image', selectedValue: settings.model, placeholder: 'Выберите модель' });
+    });
+
+    document.getElementById('iig_manual_model')?.addEventListener('input', (e) => {
+        const modelId = String(e.target.value || '').trim();
+        if (!modelId) return;
+        settings.model = modelId;
+        if (settings.model) recordRecentModel('image', settings.model);
+        saveSettings();
+        const select = document.getElementById('iig_model');
+        if (select) populateModelSelect(select, select._iigModelItems || [], { bucket: 'image', selectedValue: settings.model, placeholder: 'Выберите модель' });
     });
 
     document.getElementById('iig_refresh_models')?.addEventListener('click', async (e) => {

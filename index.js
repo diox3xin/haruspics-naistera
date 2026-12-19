@@ -6354,6 +6354,100 @@ async function generateImageNovelAI(prompt, style, refData = {}, options = {}) {
     return `data:image/png;base64,${base64}`;
 }
 
+/**
+ * PlusVibe's Gemini Flash Lite Image EXT is a Media API model, not a
+ * /v1/images or /v1/chat model. It uses asynchronous jobs and returns a URL.
+ */
+async function generateImagePlusVibeMedia(prompt, style, refData = {}, options = {}) {
+    const settings = getSettings();
+    const model = String(settings.model || '').trim();
+    const endpoint = normalizeOpenAIBaseUrl(settings.endpoint);
+    const mediaUrl = `${endpoint}/api/media/generate`;
+    const { imageRefs = [] } = refData || {};
+
+    if (imageRefs.length > 0) {
+        toastr.warning(
+            'Эта модель PlusVibe принимает только текстовый ввод. Изображения-референсы в этот запрос не отправляются; их текстовые описания сохраняются.',
+            'PlusVibe Media API',
+            { timeOut: 8000 }
+        );
+    }
+
+    const fullPrompt = buildOpenAIPrompt(prompt, style, refData, options.negativePrompt || '', {
+        withImages: false,
+        foldNegativeIntoPrompt: true,
+    });
+    const body = {
+        model,
+        prompt: fullPrompt,
+        opts: { resolution: '1K' },
+    };
+
+    iigLog('INFO', `PlusVibe Media API request: model=${model}, prompt=${fullPrompt.length} chars`);
+
+    const response = await fetch(mediaUrl, {
+        method: 'POST',
+        headers: buildAuthHeaders(settings.apiKey, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+        signal: options.signal,
+    });
+    const responseText = await response.text();
+    let created;
+    try { created = responseText ? JSON.parse(responseText) : {}; }
+    catch { throw new Error(`PlusVibe Media API: некорректный JSON ответа (${response.status})`); }
+    if (!response.ok) {
+        throw new Error(`PlusVibe Media API Error (${response.status}): ${created?.error?.message || responseText}`);
+    }
+    const jobId = created.jobId || created.id;
+    if (!jobId) throw new Error('PlusVibe Media API: в ответе создания задачи отсутствует jobId');
+
+    const pollUrl = `${endpoint}/api/media/jobs/${encodeURIComponent(jobId)}`;
+    const deadline = Date.now() + 90000;
+    let job = created;
+    while (Date.now() < deadline) {
+        if (options.signal?.aborted) throw new DOMException('Отменено пользователем', 'AbortError');
+        if (job.status === 'success' || job.status === 'completed') break;
+        if (job.status === 'fail' || job.status === 'failed' || job.status === 'error') {
+            throw new Error(`PlusVibe: ${job.failMsg || job.error?.message || 'Задача генерации завершилась ошибкой'}`);
+        }
+        await new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, 3000);
+            options.signal?.addEventListener('abort', () => {
+                clearTimeout(timer);
+                reject(new DOMException('Отменено пользователем', 'AbortError'));
+            }, { once: true });
+        });
+        const pollResponse = await fetch(pollUrl, {
+            method: 'GET',
+            headers: buildAuthHeaders(settings.apiKey),
+            signal: options.signal,
+        });
+        const pollText = await pollResponse.text();
+        try { job = pollText ? JSON.parse(pollText) : {}; }
+        catch { throw new Error('PlusVibe: некорректный JSON при проверке статуса задачи'); }
+        if (!pollResponse.ok) {
+            throw new Error(`PlusVibe status Error (${pollResponse.status}): ${job?.error?.message || pollText}`);
+        }
+        options.onStatusUpdate?.('Ожидание результата PlusVibe...');
+    }
+
+    if (job.status !== 'success' && job.status !== 'completed') {
+        throw new Error('PlusVibe: превышено время ожидания генерации (90 секунд)');
+    }
+    const resultUrl = Array.isArray(job.resultUrls) ? job.resultUrls[0] : job.resultUrl;
+    if (!resultUrl) throw new Error(job.resultText || 'PlusVibe: задача завершилась без ссылки на изображение');
+
+    const imageResponse = await fetch(resultUrl, { signal: options.signal });
+    if (!imageResponse.ok) throw new Error(`PlusVibe: не удалось скачать изображение (${imageResponse.status})`);
+    const blob = await imageResponse.blob();
+    return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('PlusVibe: не удалось прочитать полученное изображение'));
+        reader.readAsDataURL(blob);
+    });
+}
+
 async function generateImageOpenAI(prompt, style, refData, options = {}) {
     const settings = getSettings();
     const model = String(settings.model || '').trim();
@@ -7283,6 +7377,12 @@ async function generateImageWithRetry(prompt, style, onStatusUpdate, options = {
             const genOptions = { ...options, signal: timeoutController.signal };
 
             const isRouterApi = isRouterEndpoint(settings.endpoint);
+            const isPlusVibeImageExt = /plusvibeapi\\.ru$/i.test((() => {
+                try { return new URL(settings.endpoint).hostname; } catch { return ''; }
+            })()) && /gemini-3\\.1-flash-lite-image-ext/i.test(String(settings.model || ''));
+            if (isPlusVibeImageExt) {
+                return await generateImagePlusVibeMedia(prompt, style, refData, genOptions);
+            }
             const useGeminiApi = settings.apiType === 'gemini' && !isRouterApi;
             if (settings.apiType === 'naistera') {
                 return await generateImageNaistera(prompt, style, refData, genOptions);

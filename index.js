@@ -13500,6 +13500,7 @@ function renderQuickWardrobeList() {
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${wardrobeDescribing.has(item.id) ? '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> описываю…' : escapeHtml(WARDROBE_CATEGORIES[item.category] || WARDROBE_CATEGORIES.full)}</div>
                     <div class="iig-wardrobe-card-description">${escapeHtml(getItemDescription(item, getVisionDescFormat(), false) || '')}</div>
+                    ${getWardrobeTags(item).length ? `<div class="iig-wardrobe-card-tags">${getWardrobeTags(item).map(tag => `<button type="button" class="iig-wardrobe-tag" data-card-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`).join('')}</div>` : ''}
                 </div>
                 ${item.id === activeId ? '<div class="iig-card-check" aria-hidden="true"><i class="fa-solid fa-check"></i></div>' : ''}
                 ${selecting ? `<div class="iig-card-select-mark" aria-hidden="true"><i class="fa-solid fa-check"></i></div>${item.favorite ? '<div class="iig-card-fav-badge" aria-hidden="true"><i class="fa-solid fa-star"></i></div>' : ''}` : `
@@ -13533,6 +13534,7 @@ function renderQuickWardrobeList() {
                 ${descFormatSwitchHtml(getVisionDescFormat(), ensureItemDescriptions(activeItem).descriptions)}
             </div>
             <textarea id="iig_wardrobe_desc_${escapeHtml(activeItem.id)}" class="text_pole" rows="3" placeholder="Описание одежды, которое будет передано в промпт">${escapeHtml(getItemDescription(activeItem, getVisionDescFormat(), false))}</textarea>
+            <label class="iig-wardrobe-tags-label"><span><i class="fa-solid fa-tags" aria-hidden="true"></i> Теги <small>(через запятую)</small></span><input type="text" class="text_pole iig-wardrobe-tags-input" value="${escapeHtml(getWardrobeTags(activeItem).join(', '))}" placeholder="лето, casual, вечернее"></label>
         </div>` : ''}
         </div>`;
 
@@ -13567,6 +13569,7 @@ function renderQuickWardrobeList() {
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
     content.querySelectorAll('[data-folder]').forEach(button => button.addEventListener('click', () => { setWardrobeFolderFilter(target, button.dataset.folder); setWardrobeTagFilter(target, ''); renderQuickWardrobeList(); }));
+    content.querySelectorAll('[data-card-tag]').forEach(button => button.addEventListener('click', event => { event.stopPropagation(); setWardrobeTagFilter(target, button.dataset.cardTag); renderQuickWardrobeList(); }));
     content.querySelector('.iig-wardrobe-folder-add')?.addEventListener('click', () => createWardrobeFolder(target));
     content.querySelector('.iig-wardrobe-folder-rename')?.addEventListener('click', () => renameWardrobeFolder(target));
     content.querySelector('.iig-wardrobe-folder-delete')?.addEventListener('click', () => deleteWardrobeFolder(target));

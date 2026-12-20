@@ -5087,3 +5087,16 @@ body.iig-fusion-window-open { overflow: hidden !important; }
     .iig-wardrobe-transfer-footer { align-items: stretch; flex-direction: column; }
     .iig-wardrobe-transfer-submit { width: 100%; }
 }
+
+/* Make the wardrobe breadcrumb visibly behave as the home/desktop navigation. */
+#iig-wardrobe-modal .iig-wardrobe-folder-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+}
+#iig-wardrobe-modal .iig-wardrobe-folder-back:disabled {
+    opacity: .7;
+    cursor: default;
+}

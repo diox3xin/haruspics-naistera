@@ -13420,8 +13420,8 @@ function renderQuickWardrobeList() {
     const sort = Object.hasOwn(WARDROBE_SORTS, settings.wardrobeSort) ? settings.wardrobeSort : 'added';
     const items = sortWardrobeItems(filterWardrobeItems(folderItems, {
         ...iigWardrobeFilter,
-        tag: tagsVisible && !iigWardrobeFilter.hideTagMode ? getWardrobeTagFilter(target) : '',
-        hiddenTags,
+        tag: '',
+        hiddenTags: [],
     }), sort);
     const imgSrc = itemImageSrc;
     const selection = iigWardrobeSelection;
@@ -13459,7 +13459,6 @@ function renderQuickWardrobeList() {
                 </div>
             </details>
             <button type="button" class="menu_button iig-wardrobe-pill iig-wardrobe-auto${settings.wardrobeAutoDescribe ? ' is-on' : ''}" aria-pressed="${!!settings.wardrobeAutoDescribe}" title="Авто: описывать наряд сразу после добавления картинки"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>Авто</span></button>
-            <button type="button" class="menu_button iig-wardrobe-pill iig-wardrobe-tags-toggle${tagsVisible ? ' is-on' : ''}" aria-pressed="${tagsVisible}" title="${tagsVisible ? 'Скрыть теги' : 'Показать теги'}"><i class="fa-solid fa-tags" aria-hidden="true"></i><span>Теги</span></button>
             <details class="iig-wardrobe-filter iig-wardrobe-more">
                 <summary title="Ещё: выбрать несколько, экспорт, импорт" aria-label="Ещё"><i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></summary>
                 <div class="iig-wardrobe-filter-menu">
@@ -13473,17 +13472,6 @@ function renderQuickWardrobeList() {
             <button type="button" class="menu_button iig-wardrobe-add" title="Добавить одежду картинкой (можно несколько)" aria-label="Добавить одежду"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
             <input type="file" class="iig-wardrobe-add-file" accept="image/*" multiple hidden>
         </div>
-        ${tagsVisible && allTags.length ? `
-        <div class="iig-wardrobe-tagbar" role="group" aria-label="Фильтр по тегу">
-            <button type="button" class="iig-wardrobe-hide-tags-mode${iigWardrobeFilter.hideTagMode ? ' is-on' : ''}" aria-pressed="${iigWardrobeFilter.hideTagMode}" title="Выбрать теги одежды, которую нужно скрыть"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i><span>${iigWardrobeFilter.hideTagMode ? 'Выберите теги' : 'Скрыть теги'}</span></button>
-            ${!iigWardrobeFilter.hideTagMode ? `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${getWardrobeTagFilter(target) ? '' : ' is-active'}" data-tag="" aria-pressed="${!getWardrobeTagFilter(target)}">все</button>` : ''}
-            ${allTags.map(tag => {
-                const hidden = hiddenTags.some(value => String(value).toLowerCase() === tag.toLowerCase());
-                const active = iigWardrobeFilter.hideTagMode ? hidden : getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase();
-                return `<button type="button" class="iig-wardrobe-tag ${iigWardrobeFilter.hideTagMode ? 'iig-wardrobe-hidden-tag-toggle' : 'iig-wardrobe-tag-filter'}${active ? ' is-active' : ''}${hidden ? ' is-hidden-tag' : ''}" ${iigWardrobeFilter.hideTagMode ? `data-hide-tag="${escapeHtml(tag)}"` : `data-tag="${escapeHtml(tag)}"`} aria-pressed="${active}" title="${iigWardrobeFilter.hideTagMode ? (hidden ? 'Нажмите, чтобы снова показывать одежду с этим тегом' : 'Нажмите, чтобы скрывать одежду с этим тегом') : `Показать только одежду с тегом ${escapeHtml(tag)}`}">#${escapeHtml(tag)}${hidden ? ' <i class="fa-solid fa-eye-slash" aria-hidden="true"></i>' : ''}</button>`;
-            }).join('')}
-            ${hiddenTags.length ? `<button type="button" class="iig-wardrobe-clear-hidden-tags" title="Снова показывать одежду со всеми скрытыми тегами">Сбросить скрытые (${hiddenTags.length})</button>` : ''}
-        </div>` : ''}
         </div>`;
 
     const body = items.length === 0
@@ -13503,7 +13491,6 @@ function renderQuickWardrobeList() {
                     <div class="iig-wardrobe-card-title">${escapeHtml(item.name)}</div>
                     <div class="iig-wardrobe-card-category">${wardrobeDescribing.has(item.id) ? '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> описываю…' : escapeHtml(WARDROBE_CATEGORIES[item.category] || WARDROBE_CATEGORIES.full)}</div>
                     <div class="iig-wardrobe-card-description">${escapeHtml(getItemDescription(item, getVisionDescFormat(), false) || '')}</div>
-                    ${tagsVisible && getWardrobeTags(item).length ? `<div class="iig-wardrobe-card-tags">${getWardrobeTags(item).map(tag => `<span class="iig-wardrobe-tag">#${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
                 </div>
                 ${item.id === activeId ? '<div class="iig-card-check" aria-hidden="true"><i class="fa-solid fa-check"></i></div>' : ''}
                 ${selecting ? `<div class="iig-card-select-mark" aria-hidden="true"><i class="fa-solid fa-check"></i></div>${item.favorite ? '<div class="iig-card-fav-badge" aria-hidden="true"><i class="fa-solid fa-star"></i></div>' : ''}` : `
@@ -13537,8 +13524,6 @@ function renderQuickWardrobeList() {
                 ${descFormatSwitchHtml(getVisionDescFormat(), ensureItemDescriptions(activeItem).descriptions)}
             </div>
             <textarea id="iig_wardrobe_desc_${escapeHtml(activeItem.id)}" class="text_pole" rows="3" placeholder="Описание одежды, которое будет передано в промпт">${escapeHtml(getItemDescription(activeItem, getVisionDescFormat(), false))}</textarea>
-            ${tagsVisible ? `<label class="iig-wardrobe-tags-label"><span><i class="fa-solid fa-tags" aria-hidden="true"></i> Теги <small>(через запятую, в промпт не идут)</small></span>
-                <input type="text" class="text_pole iig-wardrobe-tags-input" value="${escapeHtml(getWardrobeTags(activeItem).join(', '))}" placeholder="лето, casual, вечернее"></label>` : ''}
         </div>` : ''}
         </div>`;
 

@@ -14544,6 +14544,7 @@ function sanitizeImportedWardrobeItem(raw, kind) {
     if (kind === 'outfit') {
         item.category = Object.hasOwn(WARDROBE_CATEGORIES, String(raw.category)) ? String(raw.category) : 'full';
         item.tags = normalizeWardrobeTags(raw.tags);
+        if (typeof raw.folderId === 'string' && /^[\\w-]{1,120}$/.test(raw.folderId)) item.folderId = raw.folderId;
         if (raw.favorite === true) item.favorite = true;
         if (Number(raw.lastWornAt) > 0) item.lastWornAt = Number(raw.lastWornAt);
         if (raw.refGen && typeof raw.refGen === 'object') {
@@ -14576,7 +14577,7 @@ async function importWardrobeFromFile(file) {
     const known = new Set(getWardrobeImageItems(settings).map(item => item.id));
     const knownFolderIds = new Set((settings.wardrobeFolders || []).map(folder => folder.id));
     for (const folder of (Array.isArray(data.wardrobeFolders) ? data.wardrobeFolders : [])) {
-        if (!folder || typeof folder.id !== 'string' || typeof folder.name !== 'string' || !['char', 'user'].includes(folder.target) || knownFolderIds.has(folder.id)) continue;
+        if (!folder || typeof folder.id !== 'string' || typeof folder.name !== 'string' || !/^(char|user|rpg:[^\\s<>\"'`]{1,120})$/.test(folder.target) || knownFolderIds.has(folder.id)) continue;
         settings.wardrobeFolders.push({ id: folder.id, name: folder.name.slice(0, 60), target: folder.target, createdAt: Number(folder.createdAt) || Date.now() });
         knownFolderIds.add(folder.id);
     }

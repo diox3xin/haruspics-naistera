@@ -14544,7 +14544,7 @@ function sanitizeImportedWardrobeItem(raw, kind) {
     if (kind === 'outfit') {
         item.category = Object.hasOwn(WARDROBE_CATEGORIES, String(raw.category)) ? String(raw.category) : 'full';
         item.tags = normalizeWardrobeTags(raw.tags);
-        if (typeof raw.folderId === 'string' && /^[\\w-]{1,120}$/.test(raw.folderId)) item.folderId = raw.folderId;
+        if (typeof raw.folderId === 'string' && /^[\w-]{1,120}$/.test(raw.folderId)) item.folderId = raw.folderId;
         if (raw.favorite === true) item.favorite = true;
         if (Number(raw.lastWornAt) > 0) item.lastWornAt = Number(raw.lastWornAt);
         if (raw.refGen && typeof raw.refGen === 'object') {

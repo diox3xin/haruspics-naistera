@@ -143,6 +143,7 @@ const defaultSettings = Object.freeze({
     characterLibrarySelectedKind: 'char',
     characterLibrarySelectedKey: '',
     wardrobeItems: [],
+    wardrobeFolders: [],
     wardrobeSort: 'added',
     wardrobeDockCollapsed: false,
     // «Авто» in the wardrobe: a newly added outfit picture is described by the description model right away.
@@ -13150,6 +13151,36 @@ let iigCurrentWardrobeTab = 'char';
 let iigWardrobeKind = 'outfit';
 const iigSelectedAccessoryId = { char: null, user: null };
 let iigWardrobeFilter = { category: 'all', search: '', favOnly: false, hideTagMode: false };
+// Selected outfit folder per target. 'all' and 'unfiled' are virtual folders.
+const iigWardrobeFolderFilters = Object.create(null);
+function getWardrobeFolderFilter(target) { return iigWardrobeFolderFilters[String(target || 'char')] || 'all'; }
+function setWardrobeFolderFilter(target, folderId) { iigWardrobeFolderFilters[String(target || 'char')] = String(folderId || 'all'); }
+function getWardrobeFolders(target, settings = getSettings()) {
+    if (!Array.isArray(settings.wardrobeFolders)) settings.wardrobeFolders = [];
+    return settings.wardrobeFolders.filter(folder => folder && folder.target === target && typeof folder.id === 'string');
+}
+function createWardrobeFolder(target) {
+    const name = prompt('Название папки:');
+    if (!name || !name.trim()) return;
+    const settings = getSettings(), clean = name.trim().slice(0, 60), folders = getWardrobeFolders(target, settings);
+    if (folders.some(folder => folder.name.toLowerCase() === clean.toLowerCase())) { toastr.warning('Папка с таким названием уже есть', 'Гардероб'); return; }
+    const folder = { id: 'wfold_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), name: clean, target, createdAt: Date.now() };
+    settings.wardrobeFolders.push(folder); setWardrobeFolderFilter(target, folder.id); saveSettings(); renderQuickWardrobeList();
+}
+function renameWardrobeFolder(target) {
+    const settings = getSettings(), id = getWardrobeFolderFilter(target), folder = getWardrobeFolders(target, settings).find(item => item.id === id);
+    if (!folder) return;
+    const name = prompt('Новое название папки:', folder.name);
+    if (!name || !name.trim()) return;
+    folder.name = name.trim().slice(0, 60); saveSettings(); renderQuickWardrobeList();
+}
+function deleteWardrobeFolder(target) {
+    const settings = getSettings(), id = getWardrobeFolderFilter(target), folder = getWardrobeFolders(target, settings).find(item => item.id === id);
+    if (!folder || !confirm(`Удалить папку «${folder.name}»? Одежда останется в гардеробе и переместится в «Без папки».`)) return;
+    settings.wardrobeItems.forEach(item => { if (item.target === target && item.folderId === id) delete item.folderId; });
+    settings.wardrobeFolders = settings.wardrobeFolders.filter(item => item.id !== id);
+    setWardrobeFolderFilter(target, 'unfiled'); saveSettings(); renderQuickWardrobeList();
+}
 // Hashtag filters are isolated per wardrobe target (bot, user, and each RPG character).
 const iigWardrobeTagFilters = Object.create(null);
 function getWardrobeTagFilter(target) {
@@ -13375,6 +13406,10 @@ function renderQuickWardrobeList() {
         return;
     }
     const allItems = settings.wardrobeItems?.filter(i => i.target === target) || [];
+    const folders = getWardrobeFolders(target, settings);
+    let folderFilter = getWardrobeFolderFilter(target);
+    if (folderFilter !== 'all' && folderFilter !== 'unfiled' && !folders.some(folder => folder.id === folderFilter)) { folderFilter = 'all'; setWardrobeFolderFilter(target, 'all'); }
+    const folderItems = folderFilter === 'all' ? allItems : allItems.filter(item => folderFilter === 'unfiled' ? !item.folderId : item.folderId === folderFilter);
     const activeId = getActiveWardrobeId(target, settings);
     const activeItem = allItems.find(i => i.id === activeId) || null;
     const tagsVisible = settings.wardrobeTagsVisible !== false;
@@ -13383,7 +13418,7 @@ function renderQuickWardrobeList() {
     // A tag that no outfit of this tab has any more (deleted / renamed) stops filtering.
     if (getWardrobeTagFilter(target) && !allTags.some(tag => tag.toLowerCase() === getWardrobeTagFilter(target).toLowerCase())) setWardrobeTagFilter(target, '');
     const sort = Object.hasOwn(WARDROBE_SORTS, settings.wardrobeSort) ? settings.wardrobeSort : 'added';
-    const items = sortWardrobeItems(filterWardrobeItems(allItems, {
+    const items = sortWardrobeItems(filterWardrobeItems(folderItems, {
         ...iigWardrobeFilter,
         tag: tagsVisible && !iigWardrobeFilter.hideTagMode ? getWardrobeTagFilter(target) : '',
         hiddenTags,
@@ -13394,8 +13429,16 @@ function renderQuickWardrobeList() {
     for (const id of [...selection.ids]) if (!allItems.some(item => item.id === id)) selection.ids.delete(id);
     const selecting = selection.active;
 
+    const folderBar = `<div class="iig-wardrobe-folders" role="group" aria-label="Папки гардероба">
+        <button type="button" class="iig-wardrobe-folder${folderFilter === 'all' ? ' is-active' : ''}" data-folder="all"><i class="fa-solid fa-layer-group"></i> Все <small>${allItems.length}</small></button>
+        <button type="button" class="iig-wardrobe-folder${folderFilter === 'unfiled' ? ' is-active' : ''}" data-folder="unfiled"><i class="fa-regular fa-folder"></i> Без папки <small>${allItems.filter(item => !item.folderId).length}</small></button>
+        ${folders.map(folder => `<button type="button" class="iig-wardrobe-folder${folderFilter === folder.id ? ' is-active' : ''}" data-folder="${escapeHtml(folder.id)}"><i class="fa-solid fa-folder"></i> ${escapeHtml(folder.name)} <small>${allItems.filter(item => item.folderId === folder.id).length}</small></button>`).join('')}
+        <button type="button" class="iig-wardrobe-folder-add" title="Создать папку"><i class="fa-solid fa-folder-plus"></i></button>
+        ${folderFilter !== 'all' && folderFilter !== 'unfiled' ? `<button type="button" class="iig-wardrobe-folder-rename" title="Переименовать"><i class="fa-solid fa-pen"></i></button><button type="button" class="iig-wardrobe-folder-delete" title="Удалить"><i class="fa-solid fa-trash"></i></button>` : ''}
+    </div>`;
     const toolbar = `
         ${wardrobeCardSizeControlHtml(settings)}
+        ${folderBar}
         <div class="iig-wardrobe-sticky-tools">
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="Поиск по названию и описанию" aria-label="Поиск одежды" value="${escapeHtml(iigWardrobeFilter.search)}">
@@ -13528,6 +13571,10 @@ function renderQuickWardrobeList() {
         </div>`;
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
+    content.querySelectorAll('.iig-wardrobe-folder[data-folder]').forEach(button => button.addEventListener('click', () => { setWardrobeFolderFilter(target, button.dataset.folder); renderQuickWardrobeList(); }));
+    content.querySelector('.iig-wardrobe-folder-add')?.addEventListener('click', () => createWardrobeFolder(target));
+    content.querySelector('.iig-wardrobe-folder-rename')?.addEventListener('click', () => renameWardrobeFolder(target));
+    content.querySelector('.iig-wardrobe-folder-delete')?.addEventListener('click', () => deleteWardrobeFolder(target));
     bindWardrobeCardSizeControl(content);
     bindWardrobeViewControl(content);
     bindWardrobeKindSwitch(content);
@@ -13994,6 +14041,8 @@ function bindWardrobeAdd(container, target) {
         const category = iigWardrobeFilter.category in WARDROBE_CATEGORIES ? iigWardrobeFilter.category : 'full';
         const tags = getSettings().wardrobeTagsVisible !== false && getWardrobeTagFilter(target) ? [getWardrobeTagFilter(target)] : [];
         const added = addWardrobeItem(result.name, null, target, category, result.cardVisual ? { cardVisual: result.cardVisual } : {});
+        const selectedFolder = getWardrobeFolderFilter(target);
+        if (selectedFolder !== 'all' && selectedFolder !== 'unfiled') added.folderId = selectedFolder;
         added.tags = [...tags];
         if (result.description) updateWardrobeItemDescription(added.id, result.description);
         setActiveWardrobe(added.id, target);

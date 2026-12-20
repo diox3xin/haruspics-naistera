@@ -5320,3 +5320,169 @@ body.iig-fusion-window-open { overflow: hidden !important; }
         padding-top: 12px !important;
     }
 }
+
+
+/* Folder tiles with their own compact action menu. */
+#iig-wardrobe-modal .iig-wardrobe-folder-tile-wrap {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 92px;
+    border: 1px solid rgba(182,154,255,.2);
+    border-radius: 12px;
+    background: linear-gradient(145deg, rgba(182,154,255,.10), rgba(255,255,255,.025));
+    overflow: visible;
+}
+#iig-wardrobe-modal .iig-wardrobe-folder-tile-wrap.is-pinned {
+    border-color: rgba(182,154,255,.62);
+    background: linear-gradient(145deg, rgba(182,154,255,.18), rgba(255,255,255,.035));
+    box-shadow: inset 0 0 0 1px rgba(182,154,255,.08);
+}
+#iig-wardrobe-modal .iig-wardrobe-folder-open {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 7px;
+    min-width: 0;
+    padding: 13px 36px 13px 13px;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+    color: #eee7fa;
+    text-align: left;
+}
+#iig-wardrobe-modal .iig-wardrobe-folder-open > i { color: #b69aff; font-size: 25px; }
+#iig-wardrobe-modal .iig-wardrobe-folder-open > span { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+#iig-wardrobe-modal .iig-wardrobe-folder-open > small { color: #a99fb7; font-size: 10px; }
+#iig-wardrobe-modal .iig-wardrobe-folder-menu {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 4;
+    display: grid;
+    place-items: center;
+    width: 27px;
+    height: 27px;
+    padding: 0;
+    border: 1px solid rgba(182,154,255,.2);
+    border-radius: 8px;
+    background: rgba(24,20,33,.88);
+    color: #cbb9ec;
+}
+#iig-wardrobe-modal .iig-wardrobe-folder-menu-pop {
+    position: absolute;
+    top: 36px;
+    right: 5px;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    min-width: 176px;
+    padding: 5px;
+    border: 1px solid rgba(182,154,255,.35);
+    border-radius: 11px;
+    background: rgba(29,24,39,.98);
+    box-shadow: 0 12px 32px rgba(0,0,0,.42);
+    backdrop-filter: blur(14px);
+}
+#iig-wardrobe-modal .iig-wardrobe-folder-menu-pop[hidden] { display: none !important; }
+#iig-wardrobe-modal .iig-wardrobe-folder-menu-pop button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: #e9e1f4;
+    text-align: left;
+    white-space: nowrap;
+    font-size: 12px;
+}
+#iig-wardrobe-modal .iig-wardrobe-folder-menu-pop button:hover { background: rgba(182,154,255,.14); }
+#iig-wardrobe-modal .iig-wardrobe-folder-menu-pop button.is-danger { color: #e49aab; }
+#iig-wardrobe-modal .iig-wardrobe-folder-pin-mark {
+    position: absolute;
+    left: 8px;
+    top: 7px;
+    display: grid;
+    place-items: center;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background: #b69aff;
+    color: #211a31;
+    font-size: 9px;
+    pointer-events: none;
+}
+
+/* Custom folder-name dialog, matching the wardrobe's dark violet glass UI. */
+.iig-wardrobe-folder-name-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    background: rgba(8,6,13,.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    animation: iig-fade-in .16s ease-out;
+}
+.iig-wardrobe-folder-name-dialog {
+    position: relative;
+    width: min(390px, 100%);
+    box-sizing: border-box;
+    padding: 27px 24px 22px;
+    border: 1px solid rgba(182,154,255,.42);
+    border-radius: 19px;
+    background: linear-gradient(150deg, rgba(39,31,53,.99), rgba(21,18,30,.99));
+    color: #f0eafa;
+    box-shadow: 0 24px 80px rgba(0,0,0,.58), inset 0 1px rgba(255,255,255,.05);
+    text-align: center;
+}
+.iig-wardrobe-folder-name-dialog .iig-folder-name-icon {
+    display: grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    margin: 0 auto 13px;
+    border: 1px solid rgba(182,154,255,.42);
+    border-radius: 16px;
+    background: rgba(182,154,255,.14);
+    color: #c9adff;
+    font-size: 23px;
+}
+.iig-wardrobe-folder-name-dialog h3 { margin: 0 28px 7px; color: #f3edff; font-size: 19px; font-weight: 650; }
+.iig-wardrobe-folder-name-dialog p { margin: 0 0 19px; color: #a99db8; font-size: 12px; }
+.iig-wardrobe-folder-name-dialog .iig-folder-name-field { display: flex; flex-direction: column; gap: 7px; text-align: left; color: #cfc2e2; font-size: 12px; }
+.iig-wardrobe-folder-name-dialog .iig-folder-name-field input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 43px;
+    padding: 10px 12px;
+    border: 1px solid rgba(182,154,255,.28);
+    border-radius: 10px;
+    outline: none;
+    background: rgba(12,10,18,.72);
+    color: #f2eaff;
+    font-size: 14px;
+}
+.iig-wardrobe-folder-name-dialog .iig-folder-name-field input:focus { border-color: #b69aff; box-shadow: 0 0 0 3px rgba(182,154,255,.13); }
+.iig-wardrobe-folder-name-dialog .iig-folder-name-error { min-height: 18px; margin-top: 5px; color: #e49aab; font-size: 11px; text-align: left; }
+.iig-wardrobe-folder-name-dialog .iig-folder-name-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 9px; }
+.iig-wardrobe-folder-name-dialog .iig-folder-name-actions button { min-height: 37px; padding: 7px 13px; border-radius: 9px; }
+.iig-wardrobe-folder-name-dialog .iig-folder-name-save { border-color: #b69aff !important; background: #b69aff !important; color: #211a31 !important; font-weight: 650; }
+.iig-wardrobe-folder-name-dialog .iig-folder-name-x {
+    position: absolute;
+    top: 11px;
+    right: 11px;
+    width: 29px;
+    height: 29px;
+    border: 0;
+    border-radius: 8px;
+    background: rgba(255,255,255,.055);
+    color: #b9adc8;
+}

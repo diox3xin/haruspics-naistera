@@ -13531,7 +13531,7 @@ function renderQuickWardrobeList() {
     const selecting = selection.active && folderFilter !== 'all';
 
     const folderBar = `<div class="iig-wardrobe-folder-path">
-        <button type="button" class="iig-wardrobe-folder-back" data-folder="all" ${folderFilter === 'all' ? 'disabled' : ''}><i class="fa-solid fa-folder-open"></i><span>Папки</span></button>
+        <button type="button" class="iig-wardrobe-folder-back" data-folder="all" ${folderFilter === 'all' ? 'disabled' : ''}><i class="fa-solid fa-house"></i><span>Рабочий стол</span></button>
         ${currentFolder ? `<i class="fa-solid fa-chevron-right iig-folder-separator"></i><span class="iig-wardrobe-folder-current"><i class="fa-solid fa-folder"></i> ${escapeHtml(currentFolder.name)}</span><button type="button" class="iig-wardrobe-folder-rename" title="Переименовать"><i class="fa-solid fa-pen"></i></button><button type="button" class="iig-wardrobe-folder-delete" title="Удалить"><i class="fa-solid fa-trash"></i></button>` : folderFilter === 'unfiled' ? `<i class="fa-solid fa-chevron-right iig-folder-separator"></i><span class="iig-wardrobe-folder-current">Без папки</span>` : `<span class="iig-wardrobe-folder-count">${folders.length} папок · ${allItems.length} нарядов</span>`}
         <button type="button" class="iig-wardrobe-folder-add" title="Создать папку"><i class="fa-solid fa-folder-plus"></i><span>Новая папка</span></button>
     
@@ -13677,6 +13677,11 @@ function renderQuickWardrobeList() {
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
     content.querySelectorAll('.iig-wardrobe-folder[data-folder], .iig-wardrobe-folder-tile[data-folder]').forEach(button => button.addEventListener('click', () => { setWardrobeFolderFilter(target, button.dataset.folder); setWardrobeTagFilter(target, ''); renderQuickWardrobeList(); }));
+    content.querySelector('.iig-wardrobe-folder-back')?.addEventListener('click', () => {
+        setWardrobeFolderFilter(target, 'all');
+        setWardrobeTagFilter(target, '');
+        renderQuickWardrobeList();
+    });
     content.querySelector('.iig-wardrobe-folder-add')?.addEventListener('click', () => createWardrobeFolder(target));
     content.querySelector('.iig-wardrobe-add-from-folder')?.addEventListener('click', () => openWardrobeAddFromFolder(target));
     content.querySelector('.iig-wardrobe-folder-rename')?.addEventListener('click', () => renameWardrobeFolder(target));

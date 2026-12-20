@@ -5248,3 +5248,36 @@ body.iig-fusion-window-open { overflow: hidden !important; }
 #iig-wardrobe-add-from-folder .iig-wardrobe-keep-source span {
     line-height: 1.35;
 }
+
+
+/* Sticky toolbar fix: do NOT make the sticky element its own scroll container.
+   Its previous overflow-y:auto prevented it from sticking to the wardrobe scrollport,
+   leaving a strip of outfit cards visible above it. */
+#iig-wardrobe-modal .iig-wardrobe-content > .iig-wardrobe-sticky-tools {
+    position: -webkit-sticky !important;
+    position: sticky !important;
+    top: 0 !important;
+    align-self: stretch !important;
+    overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
+    max-height: none !important;
+    margin-top: -13px !important;
+    margin-bottom: 10px !important;
+    padding-top: 13px !important;
+    z-index: 100 !important;
+    background: rgba(25, 21, 34, .98) !important;
+    isolation: isolate;
+}
+/* Keep only the tag-chip area independently scrollable when there are many tags. */
+#iig-wardrobe-modal .iig-wardrobe-sticky-tools .iig-wardrobe-tagbar {
+    max-height: 76px !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+}
+@media (max-width: 600px) {
+    #iig-wardrobe-modal .iig-wardrobe-content > .iig-wardrobe-sticky-tools {
+        margin-top: -13px !important;
+        padding-top: 11px !important;
+    }
+}

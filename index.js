@@ -13216,7 +13216,9 @@ function openWardrobeAddFromFolder(target) {
                 '<select id="iig-wardrobe-transfer-source" class="text_pole">' +
                     sourceOptions.map((folder, index) => '<option value="' + escapeHtml(folder.id) + '"' + (index === 0 ? ' selected' : '') + '>' + escapeHtml(folder.name) + '</option>').join('') +
                 '</select><button type="button" class="menu_button iig-wardrobe-transfer-select-all">Выбрать все</button>' +
-            '</div><div class="iig-wardrobe-transfer-items" aria-live="polite"></div>' +
+            '</div>' +
+            '<label class="iig-wardrobe-keep-source"><input type="checkbox" class="iig-wardrobe-keep-source-check" checked> <span>Оставить в исходной папке?</span></label>' +
+            '<div class="iig-wardrobe-transfer-items" aria-live="polite"></div>' +
             '<footer class="iig-wardrobe-transfer-footer"><span class="iig-wardrobe-transfer-count">Выбрано: 0</span>' +
                 '<button type="button" class="menu_button iig-wardrobe-transfer-submit" disabled><i class="fa-solid fa-folder-arrow-right" aria-hidden="true"></i> Добавить выбранное</button>' +
             '</footer></section>';
@@ -13277,7 +13279,12 @@ function openWardrobeAddFromFolder(target) {
     submit.addEventListener('click', () => {
         const moving = settings.wardrobeItems.filter(item => selectedIds.has(item.id) && item.target === target);
         if (!moving.length) return;
-        moving.forEach(item => addWardrobeItemToFolder(item, destinationId));
+        const keepInSource = overlay.querySelector('.iig-wardrobe-keep-source-check').checked;
+        const sourceId = sourceSelect.value;
+        moving.forEach(item => {
+            if (!keepInSource && sourceId !== 'unfiled') removeWardrobeItemFromFolder(item, sourceId);
+            addWardrobeItemToFolder(item, destinationId);
+        });
         saveSettings();
         close();
         renderQuickWardrobeList();

@@ -13323,11 +13323,8 @@ function openWardrobeAddFromFolder(target) {
     renderSourceItems();
 }
 function renameWardrobeFolder(target) {
-    const settings = getSettings(), id = getWardrobeFolderFilter(target), folder = getWardrobeFolders(target, settings).find(item => item.id === id);
-    if (!folder) return;
-    const name = prompt('Новое название папки:', folder.name);
-    if (!name || !name.trim()) return;
-    folder.name = name.trim().slice(0, 60); saveSettings(); renderQuickWardrobeList();
+    const id = getWardrobeFolderFilter(target);
+    renameWardrobeFolderById(target, id);
 }
 function deleteWardrobeFolder(target) {
     const settings = getSettings(), id = getWardrobeFolderFilter(target), folder = getWardrobeFolders(target, settings).find(item => item.id === id);

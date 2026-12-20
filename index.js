@@ -13548,10 +13548,11 @@ function renderQuickWardrobeList() {
                 <button type="button" class="menu_button iig-bulk-delete" ${off} title="Удалить выбранные"><i class="fa-solid fa-trash" aria-hidden="true"></i> Удалить</button>
             </div>
             <div class="iig-bulk-row">
-                <input type="text" class="text_pole iig-bulk-tag" list="iig_bulk_tag_list" placeholder="тег, например лето" aria-label="Тег для выбранных" ${off}>
-                <datalist id="iig_bulk_tag_list">${allTags.map(tag => `<option value="${escapeHtml(tag)}"></option>`).join('')}</datalist>
-                <button type="button" class="menu_button iig-bulk-tag-add" ${off} title="Добавить тег выбранным"><i class="fa-solid fa-plus" aria-hidden="true"></i> тег</button>
-                <button type="button" class="menu_button iig-bulk-tag-remove" ${off} title="Убрать тег у выбранных"><i class="fa-solid fa-minus" aria-hidden="true"></i> тег</button>
+                <select class="text_pole iig-bulk-folder" aria-label="Папка для выбранных" ${off}>
+                    <option value="unfiled">Без папки</option>
+                    ${folders.map(folder => '<option value="' + escapeHtml(folder.id) + '">' + escapeHtml(folder.name) + '</option>').join('')}
+                </select>
+                <button type="button" class="menu_button iig-bulk-folder-move" ${off}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Переместить</button>
             </div>
         </div>`;
 
@@ -14426,27 +14427,16 @@ function bindWardrobeBulk(content, target, visibleItems) {
         toastr.success(`Категория «${WARDROBE_CATEGORIES[category]}»: ${items.length}`, 'Гардероб');
         refreshWardrobeViews(target);
     });
-    const tagInput = content.querySelector('.iig-bulk-tag');
-    const changeTags = add => {
-        const tags = normalizeWardrobeTags(tagInput?.value || '');
-        if (!tags.length) { tagInput?.focus(); return; }
-        const lower = tags.map(tag => tag.toLowerCase());
+    content.querySelector('.iig-bulk-folder-move')?.addEventListener('click', () => {
+        const folderId = content.querySelector('.iig-bulk-folder')?.value || 'unfiled';
         const items = selectedItems();
         for (const item of items) {
-            item.tags = add
-                ? normalizeWardrobeTags([...getWardrobeTags(item), ...tags])
-                : getWardrobeTags(item).filter(tag => !lower.includes(tag.toLowerCase()));
+            if (folderId === 'unfiled') delete item.folderId;
+            else item.folderId = folderId;
         }
         saveSettings();
-        const shown = tags.map(tag => `#${tag}`).join(' ');
-        const word = tags.length > 1 ? (add ? 'Теги добавлены' : 'Теги убраны') : (add ? 'Тег добавлен' : 'Тег убран');
-        toastr.success(`${word}: ${shown} (нарядов: ${items.length})`, 'Гардероб');
+        toastr.success('Перемещено в папку: ' + items.length, 'Гардероб');
         refreshWardrobeViews(target);
-    };
-    content.querySelector('.iig-bulk-tag-add')?.addEventListener('click', () => changeTags(true));
-    content.querySelector('.iig-bulk-tag-remove')?.addEventListener('click', () => changeTags(false));
-    tagInput?.addEventListener('keydown', event => {
-        if (event.key === 'Enter') { event.preventDefault(); changeTags(true); }
     });
     content.querySelector('.iig-bulk-describe')?.addEventListener('click', () => {
         const items = selectedItems();
@@ -14491,6 +14481,7 @@ async function buildWardrobeExport(settings = getSettings()) {
             version: 1,
             exportedAt: new Date().toISOString(),
             wardrobeItems: (settings.wardrobeItems || []).map(pack),
+            wardrobeFolders: (settings.wardrobeFolders || []).map(folder => ({ ...folder })),
             hairstyleItems: (settings.hairstyleItems || []).map(pack),
             makeupItems: (settings.makeupItems || []).map(pack),
             accessoryItems: (settings.accessoryItems || []).map(pack),
@@ -14583,6 +14574,12 @@ async function importWardrobeFromFile(file) {
     if (!Array.isArray(settings.makeupItems)) settings.makeupItems = [];
     if (!Array.isArray(settings.accessoryItems)) settings.accessoryItems = [];
     const known = new Set(getWardrobeImageItems(settings).map(item => item.id));
+    const knownFolderIds = new Set((settings.wardrobeFolders || []).map(folder => folder.id));
+    for (const folder of (Array.isArray(data.wardrobeFolders) ? data.wardrobeFolders : [])) {
+        if (!folder || typeof folder.id !== 'string' || typeof folder.name !== 'string' || !['char', 'user'].includes(folder.target) || knownFolderIds.has(folder.id)) continue;
+        settings.wardrobeFolders.push({ id: folder.id, name: folder.name.slice(0, 60), target: folder.target, createdAt: Number(folder.createdAt) || Date.now() });
+        knownFolderIds.add(folder.id);
+    }
     let added = 0;
     let skipped = 0;
     let invalid = 0;

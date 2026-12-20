@@ -5281,3 +5281,42 @@ body.iig-fusion-window-open { overflow: hidden !important; }
         padding-top: 11px !important;
     }
 }
+
+
+/* Definitive sticky toolbar positioning.
+   The toolbar is now the first child of the scrolling content, so it can pin
+   directly under the fixed tab strip without leaving preceding controls above it. */
+#iig-wardrobe-modal .iig-wardrobe-content > .iig-wardrobe-sticky-tools {
+    position: -webkit-sticky !important;
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 200 !important;
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    box-sizing: border-box !important;
+    margin: -12px 0 12px !important;
+    padding: 12px 0 10px !important;
+    overflow: visible !important;
+    background: rgba(25, 21, 34, .985) !important;
+    border-bottom: 1px solid rgba(182, 154, 255, .2) !important;
+    border-radius: 0 0 12px 12px !important;
+    box-shadow: 0 8px 18px rgba(0, 0, 0, .18) !important;
+    backdrop-filter: blur(14px) !important;
+    -webkit-backdrop-filter: blur(14px) !important;
+    isolation: isolate;
+}
+#iig-wardrobe-modal .iig-wardrobe-sticky-tools .iig-wardrobe-tagbar {
+    max-height: 76px !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+}
+@media (max-width: 600px) {
+    #iig-wardrobe-modal .iig-wardrobe-content > .iig-wardrobe-sticky-tools {
+        margin-top: -12px !important;
+        padding-top: 12px !important;
+    }
+}

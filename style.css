@@ -5100,3 +5100,53 @@ body.iig-fusion-window-open { overflow: hidden !important; }
     opacity: .7;
     cursor: default;
 }
+
+
+/* Wardrobe toolbar: keep search and filters in normal document flow.
+   The previous sticky positioning made the toolbar cover outfit cards while scrolling. */
+#iig-wardrobe-modal .iig-wardrobe-content > .iig-wardrobe-sticky-tools {
+    position: relative !important;
+    top: auto !important;
+    z-index: 1 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 0 12px !important;
+    padding: 8px 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--iig-wr-border, #66545f) 28%, transparent);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* The folder picker is appended to body, so it must sit above the wardrobe modal overlay. */
+#iig-wardrobe-add-from-folder.iig-wardrobe-transfer-overlay {
+    z-index: 2147483647 !important;
+    isolation: isolate;
+}
+
+/* Compact action: a small utility button rather than a second large toolbar button. */
+#iig-wardrobe-modal .iig-wardrobe-add-from-folder {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px !important;
+    height: 34px;
+    padding: 5px 9px !important;
+    border-radius: 9px;
+    font-size: .86em;
+    line-height: 1;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+#iig-wardrobe-modal .iig-wardrobe-add-from-folder i { font-size: .95em; }
+#iig-wardrobe-modal .iig-wardrobe-add-from-folder span { display: inline; }
+@media (max-width: 600px) {
+    #iig-wardrobe-modal .iig-wardrobe-add-from-folder {
+        min-height: 32px !important;
+        height: 32px;
+        padding: 5px 8px !important;
+        font-size: .82em;
+    }
+}

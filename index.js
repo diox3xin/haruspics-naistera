@@ -13179,14 +13179,42 @@ function getWardrobeFolders(target, settings = getSettings()) {
     if (!Array.isArray(settings.wardrobeFolders)) settings.wardrobeFolders = [];
     return settings.wardrobeFolders.filter(folder => folder && folder.target === target && typeof folder.id === 'string');
 }
-function createWardrobeFolder(target) {
-    const name = prompt('Название папки:');
-    if (!name || !name.trim()) return;
-    const settings = getSettings(), clean = name.trim().slice(0, 60), folders = getWardrobeFolders(target, settings);
-    if (folders.some(folder => folder.name.toLowerCase() === clean.toLowerCase())) { toastr.warning('Папка с таким названием уже есть', 'Гардероб'); return; }
-    const folder = { id: 'wfold_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), name: clean, target, createdAt: Date.now() };
-    settings.wardrobeFolders.push(folder); setWardrobeFolderFilter(target, folder.id); saveSettings(); renderQuickWardrobeList();
+function openWardrobeFolderNameDialog(target, existingFolder = null) {
+    document.getElementById('iig-wardrobe-folder-name-overlay')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'iig-wardrobe-folder-name-overlay';
+    overlay.className = 'iig-wardrobe-folder-name-overlay';
+    overlay.innerHTML = '<section class="iig-wardrobe-folder-name-dialog" role="dialog" aria-modal="true" aria-labelledby="iig-wardrobe-folder-name-title"><div class="iig-folder-name-icon"><i class="fa-solid fa-folder-open"></i></div><h3 id="iig-wardrobe-folder-name-title">' + (existingFolder ? 'Переименовать папку' : 'Новая папка') + '</h3><p>' + (existingFolder ? 'Придумай новое название для папки.' : 'Создай отдельное место для любимых образов.') + '</p><label class="iig-folder-name-field"><span>Название</span><input type="text" class="text_pole" maxlength="60" placeholder="Например, Повседневное" value="' + escapeHtml(existingFolder?.name || '') + '"></label><div class="iig-folder-name-error" aria-live="polite"></div><div class="iig-folder-name-actions"><button type="button" class="menu_button iig-folder-name-cancel">Отмена</button><button type="button" class="menu_button iig-folder-name-save"><i class="fa-solid fa-check"></i> ' + (existingFolder ? 'Сохранить' : 'Создать папку') + '</button></div><button type="button" class="iig-folder-name-x" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button></section>';
+    document.body.appendChild(overlay);
+    const input = overlay.querySelector('input'), error = overlay.querySelector('.iig-folder-name-error');
+    const close = () => overlay.remove();
+    const save = () => {
+        const clean = input.value.trim().slice(0, 60);
+        if (!clean) { error.textContent = 'Введи название папки.'; input.focus(); return; }
+        const settings = getSettings(), folders = getWardrobeFolders(target, settings);
+        if (folders.some(folder => folder.id !== existingFolder?.id && folder.name.toLowerCase() === clean.toLowerCase())) { error.textContent = 'Папка с таким названием уже существует.'; input.focus(); return; }
+        if (existingFolder) existingFolder.name = clean;
+        else { const folder = { id: 'wfold_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), name: clean, target, createdAt: Date.now(), pinned: false }; settings.wardrobeFolders.push(folder); setWardrobeFolderFilter(target, folder.id); }
+        saveSettings(); close(); renderQuickWardrobeList();
+    };
+    overlay.querySelector('.iig-folder-name-cancel').addEventListener('click', close);
+    overlay.querySelector('.iig-folder-name-x').addEventListener('click', close);
+    overlay.querySelector('.iig-folder-name-save').addEventListener('click', save);
+    overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') save(); if (event.key === 'Escape') close(); });
+    requestAnimationFrame(() => { input.focus(); input.select(); });
 }
+function createWardrobeFolder(target) { openWardrobeFolderNameDialog(target); }
+function renameWardrobeFolderById(target, id) { const folder = getWardrobeFolders(target).find(item => item.id === id); if (folder) openWardrobeFolderNameDialog(target, folder); }
+function deleteWardrobeFolderById(target, id) {
+    const settings = getSettings(), folder = getWardrobeFolders(target, settings).find(item => item.id === id);
+    if (!folder || !confirm('Удалить папку «' + folder.name + '»? Наряды останутся в гардеробе и других папках.')) return;
+    settings.wardrobeItems.forEach(item => { if (item.target === target && wardrobeItemHasFolder(item, id)) removeWardrobeItemFromFolder(item, id); });
+    settings.wardrobeFolders = settings.wardrobeFolders.filter(item => item.id !== id);
+    if (getWardrobeFolderFilter(target) === id) setWardrobeFolderFilter(target, 'all');
+    saveSettings(); renderQuickWardrobeList();
+}
+function toggleWardrobeFolderPin(target, id) { const folder = getWardrobeFolders(target).find(item => item.id === id); if (!folder) return; folder.pinned = !folder.pinned; saveSettings(); renderQuickWardrobeList(); }
 function openWardrobeAddFromFolder(target) {
     const settings = getSettings();
     const destinationId = getWardrobeFolderFilter(target);
@@ -13533,7 +13561,7 @@ function renderQuickWardrobeList() {
         return;
     }
     const allItems = settings.wardrobeItems?.filter(i => i.target === target) || [];
-    const folders = getWardrobeFolders(target, settings);
+    const folders = getWardrobeFolders(target, settings).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (a.createdAt || 0) - (b.createdAt || 0));
     let folderFilter = getWardrobeFolderFilter(target);
     if (folderFilter !== 'all' && folderFilter !== 'unfiled' && !folders.some(folder => folder.id === folderFilter)) { folderFilter = 'all'; setWardrobeFolderFilter(target, 'all'); }
     const folderItems = folderFilter === 'all' ? allItems : allItems.filter(item => folderFilter === 'unfiled' ? getWardrobeItemFolderIds(item).length === 0 : wardrobeItemHasFolder(item, folderFilter));

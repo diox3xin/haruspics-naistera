@@ -13610,7 +13610,7 @@ function renderQuickWardrobeList() {
     const folderTiles = folderFilter === 'all' ? `<div class="iig-wardrobe-folder-grid">
         ${folders.map(folder => `<button type="button" class="iig-wardrobe-folder-tile" data-folder="${escapeHtml(folder.id)}"><i class="fa-solid fa-folder"></i><span>${escapeHtml(folder.name)}</span><small>${allItems.filter(item => wardrobeItemHasFolder(item, folder.id)).length} нарядов</small></button>`).join('')}
         ${allItems.some(item => getWardrobeItemFolderIds(item).length === 0) ? `<button type="button" class="iig-wardrobe-folder-tile" data-folder="unfiled"><i class="fa-regular fa-folder"></i><span>Без папки</span><small>${allItems.filter(item => getWardrobeItemFolderIds(item).length === 0).length} нарядов</small></button>` : ''}
-        ${folders.length === 0 && !allItems.some(item => !item.folderId) ? '<div class="iig-no-outfits"><i class="fa-regular fa-folder-open"></i><p>Папок пока нет</p><small>Нажмите «Новая папка», чтобы создать первую.</small></div>' : ''}
+        ${folders.length === 0 && !allItems.some(item => getWardrobeItemFolderIds(item).length === 0) ? '<div class="iig-no-outfits"><i class="fa-regular fa-folder-open"></i><p>Папок пока нет</p><small>Нажмите «Новая папка», чтобы создать первую.</small></div>' : ''}
     </div>` : '';
     const itemsBody = items.length === 0
         ? `<div class="iig-no-outfits">
@@ -14173,7 +14173,7 @@ function bindWardrobeAdd(container, target) {
         const tags = getSettings().wardrobeTagsVisible !== false && getWardrobeTagFilter(target) ? [getWardrobeTagFilter(target)] : [];
         const added = addWardrobeItem(result.name, null, target, category, result.cardVisual ? { cardVisual: result.cardVisual } : {});
         const selectedFolder = getWardrobeFolderFilter(target);
-        if (selectedFolder !== 'all' && selectedFolder !== 'unfiled') added.folderId = selectedFolder;
+        if (selectedFolder !== 'all' && selectedFolder !== 'unfiled') { added.folderId = selectedFolder; added.folderIds = [selectedFolder]; }
         added.tags = [...tags];
         if (result.description) updateWardrobeItemDescription(added.id, result.description);
         setActiveWardrobe(added.id, target);

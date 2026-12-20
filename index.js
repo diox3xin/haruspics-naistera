@@ -13414,28 +13414,38 @@ function renderQuickWardrobeList() {
     const activeItem = allItems.find(i => i.id === activeId) || null;
     const tagsVisible = settings.wardrobeTagsVisible !== false;
     const hiddenTags = Array.isArray(settings.wardrobeHiddenTags) ? settings.wardrobeHiddenTags : [];
-    const allTags = collectWardrobeTags(allItems);
+    const currentFolder = folders.find(folder => folder.id === folderFilter) || null;
+    const allTags = collectWardrobeTags(folderItems);
     // A tag that no outfit of this tab has any more (deleted / renamed) stops filtering.
     if (getWardrobeTagFilter(target) && !allTags.some(tag => tag.toLowerCase() === getWardrobeTagFilter(target).toLowerCase())) setWardrobeTagFilter(target, '');
     const sort = Object.hasOwn(WARDROBE_SORTS, settings.wardrobeSort) ? settings.wardrobeSort : 'added';
     const items = sortWardrobeItems(filterWardrobeItems(folderItems, {
         ...iigWardrobeFilter,
-        tag: '',
-        hiddenTags: [],
+        tag: tagsVisible && !iigWardrobeFilter.hideTagMode ? getWardrobeTagFilter(target) : '',
+        hiddenTags,
     }), sort);
     const imgSrc = itemImageSrc;
     const selection = iigWardrobeSelection;
     if (selection.active && selection.target !== target) { selection.active = false; selection.ids.clear(); }
     for (const id of [...selection.ids]) if (!allItems.some(item => item.id === id)) selection.ids.delete(id);
-    const selecting = selection.active;
+    const selecting = selection.active && folderFilter !== 'all';
 
-    const folderBar = `<div class="iig-wardrobe-folders" role="group" aria-label="Папки гардероба">
-        <button type="button" class="iig-wardrobe-folder${folderFilter === 'all' ? ' is-active' : ''}" data-folder="all"><i class="fa-solid fa-layer-group"></i> Все <small>${allItems.length}</small></button>
-        <button type="button" class="iig-wardrobe-folder${folderFilter === 'unfiled' ? ' is-active' : ''}" data-folder="unfiled"><i class="fa-regular fa-folder"></i> Без папки <small>${allItems.filter(item => !item.folderId).length}</small></button>
-        ${folders.map(folder => `<button type="button" class="iig-wardrobe-folder${folderFilter === folder.id ? ' is-active' : ''}" data-folder="${escapeHtml(folder.id)}"><i class="fa-solid fa-folder"></i> ${escapeHtml(folder.name)} <small>${allItems.filter(item => item.folderId === folder.id).length}</small></button>`).join('')}
-        <button type="button" class="iig-wardrobe-folder-add" title="Создать папку"><i class="fa-solid fa-folder-plus"></i></button>
-        ${folderFilter !== 'all' && folderFilter !== 'unfiled' ? `<button type="button" class="iig-wardrobe-folder-rename" title="Переименовать"><i class="fa-solid fa-pen"></i></button><button type="button" class="iig-wardrobe-folder-delete" title="Удалить"><i class="fa-solid fa-trash"></i></button>` : ''}
+    const folderBar = `<div class="iig-wardrobe-folder-path">
+        <button type="button" class="iig-wardrobe-folder-back" data-folder="all" ${folderFilter === 'all' ? 'disabled' : ''}><i class="fa-solid fa-folder-open"></i><span>Папки</span></button>
+        ${currentFolder ? `<i class="fa-solid fa-chevron-right iig-folder-separator"></i><span class="iig-wardrobe-folder-current"><i class="fa-solid fa-folder"></i> ${escapeHtml(currentFolder.name)}</span><button type="button" class="iig-wardrobe-folder-rename" title="Переименовать"><i class="fa-solid fa-pen"></i></button><button type="button" class="iig-wardrobe-folder-delete" title="Удалить"><i class="fa-solid fa-trash"></i></button>` : folderFilter === 'unfiled' ? `<i class="fa-solid fa-chevron-right iig-folder-separator"></i><span class="iig-wardrobe-folder-current">Без папки</span>` : `<span class="iig-wardrobe-folder-count">${folders.length} папок · ${allItems.length} нарядов</span>`}
+        <button type="button" class="iig-wardrobe-folder-add" title="Создать папку"><i class="fa-solid fa-folder-plus"></i><span>Новая папка</span></button>
     </div>`;
+    const tagBar = folderFilter !== 'all' && tagsVisible && allTags.length ? `
+        <div class="iig-wardrobe-tagbar" role="group" aria-label="Фильтр по тегу">
+            <button type="button" class="iig-wardrobe-hide-tags-mode${iigWardrobeFilter.hideTagMode ? ' is-on' : ''}" aria-pressed="${iigWardrobeFilter.hideTagMode}" title="Выбрать теги одежды, которую нужно скрыть"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i><span>${iigWardrobeFilter.hideTagMode ? 'Выберите теги' : 'Скрыть теги'}</span></button>
+            ${!iigWardrobeFilter.hideTagMode ? `<button type="button" class="iig-wardrobe-tag iig-wardrobe-tag-filter${getWardrobeTagFilter(target) ? '' : ' is-active'}" data-tag="" aria-pressed="${!getWardrobeTagFilter(target)}">все</button>` : ''}
+            ${allTags.map(tag => {
+                const hidden = hiddenTags.some(value => String(value).toLowerCase() === tag.toLowerCase());
+                const active = iigWardrobeFilter.hideTagMode ? hidden : getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase();
+                return `<button type="button" class="iig-wardrobe-tag ${iigWardrobeFilter.hideTagMode ? 'iig-wardrobe-hidden-tag-toggle' : 'iig-wardrobe-tag-filter'}${active ? ' is-active' : ''}${hidden ? ' is-hidden-tag' : ''}" ${iigWardrobeFilter.hideTagMode ? `data-hide-tag="${escapeHtml(tag)}"` : `data-tag="${escapeHtml(tag)}"`} aria-pressed="${active}" title="${iigWardrobeFilter.hideTagMode ? (hidden ? 'Нажмите, чтобы снова показывать одежду с этим тегом' : 'Нажмите, чтобы скрывать одежду с этим тегом') : `Показать только одежду с тегом ${escapeHtml(tag)}`}\">#${escapeHtml(tag)}${hidden ? ' <i class="fa-solid fa-eye-slash" aria-hidden="true"></i>' : ''}</button>`;
+            }).join('')}
+            ${hiddenTags.length ? `<button type="button" class="iig-wardrobe-clear-hidden-tags" title="Снова показывать одежду со всеми скрытыми тегами">Сбросить скрытые (${hiddenTags.length})</button>` : ''}
+        </div>` : '';
     const toolbar = `
         ${wardrobeCardSizeControlHtml(settings)}
         ${folderBar}
@@ -13472,9 +13482,15 @@ function renderQuickWardrobeList() {
             <button type="button" class="menu_button iig-wardrobe-add" title="Добавить одежду картинкой (можно несколько)" aria-label="Добавить одежду"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
             <input type="file" class="iig-wardrobe-add-file" accept="image/*" multiple hidden>
         </div>
+        ${tagBar}
         </div>`;
 
-    const body = items.length === 0
+    const folderTiles = folderFilter === 'all' ? `<div class="iig-wardrobe-folder-grid">
+        ${folders.map(folder => `<button type="button" class="iig-wardrobe-folder-tile" data-folder="${escapeHtml(folder.id)}"><i class="fa-solid fa-folder"></i><span>${escapeHtml(folder.name)}</span><small>${allItems.filter(item => item.folderId === folder.id).length} нарядов</small></button>`).join('')}
+        ${allItems.some(item => !item.folderId) ? `<button type="button" class="iig-wardrobe-folder-tile" data-folder="unfiled"><i class="fa-regular fa-folder"></i><span>Без папки</span><small>${allItems.filter(item => !item.folderId).length} нарядов</small></button>` : ''}
+        ${folders.length === 0 && !allItems.some(item => !item.folderId) ? '<div class="iig-no-outfits"><i class="fa-regular fa-folder-open"></i><p>Папок пока нет</p><small>Нажмите «Новая папка», чтобы создать первую.</small></div>' : ''}
+    </div>` : '';
+    const itemsBody = items.length === 0
         ? `<div class="iig-no-outfits">
                 <i class="fa-solid fa-shirt" aria-hidden="true"></i>
                 <p>${allItems.length === 0 ? 'Нет нарядов в гардеробе' : (folderItems.length === 0 ? 'Папка пуста' : (iigWardrobeFilter.favOnly && !folderItems.some(item => item.favorite) ? 'Нет избранных нарядов' : 'Ничего не найдено'))}</p>
@@ -13503,6 +13519,7 @@ function renderQuickWardrobeList() {
             </div>`;
         }).join('')}
            </div>`;
+    const body = folderFilter === 'all' ? folderTiles : itemsBody;
 
     // Footer + description live in one sticky dock so the prompt text and tags stay pinned to the
     // bottom of the window while the outfit grid scrolls under them (like a chat input box).
@@ -13557,7 +13574,7 @@ function renderQuickWardrobeList() {
         </div>`;
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
-    content.querySelectorAll('.iig-wardrobe-folder[data-folder]').forEach(button => button.addEventListener('click', () => { setWardrobeFolderFilter(target, button.dataset.folder); renderQuickWardrobeList(); }));
+    content.querySelectorAll('.iig-wardrobe-folder[data-folder], .iig-wardrobe-folder-tile[data-folder]').forEach(button => button.addEventListener('click', () => { setWardrobeFolderFilter(target, button.dataset.folder); setWardrobeTagFilter(target, ''); renderQuickWardrobeList(); }));
     content.querySelector('.iig-wardrobe-folder-add')?.addEventListener('click', () => createWardrobeFolder(target));
     content.querySelector('.iig-wardrobe-folder-rename')?.addEventListener('click', () => renameWardrobeFolder(target));
     content.querySelector('.iig-wardrobe-folder-delete')?.addEventListener('click', () => deleteWardrobeFolder(target));

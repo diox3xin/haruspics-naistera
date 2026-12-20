@@ -13167,6 +13167,106 @@ function createWardrobeFolder(target) {
     const folder = { id: 'wfold_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), name: clean, target, createdAt: Date.now() };
     settings.wardrobeFolders.push(folder); setWardrobeFolderFilter(target, folder.id); saveSettings(); renderQuickWardrobeList();
 }
+function openWardrobeAddFromFolder(target) {
+    const settings = getSettings();
+    const destinationId = getWardrobeFolderFilter(target);
+    const destination = getWardrobeFolders(target, settings).find(folder => folder.id === destinationId);
+    if (!destination) return;
+
+    const sources = getWardrobeFolders(target, settings).filter(folder => folder.id !== destinationId);
+    const hasUnfiled = settings.wardrobeItems.some(item => item && item.target === target && !item.folderId);
+    const sourceOptions = sources.map(folder => ({ id: folder.id, name: folder.name }));
+    if (hasUnfiled) sourceOptions.push({ id: 'unfiled', name: 'Без папки' });
+    if (!sourceOptions.length) {
+        toastr.info('Нет других папок или нарядов без папки', 'Гардероб');
+        return;
+    }
+
+    document.getElementById('iig-wardrobe-add-from-folder')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'iig-wardrobe-add-from-folder';
+    overlay.className = 'iig-wardrobe-transfer-overlay';
+    overlay.innerHTML =
+        '<section class="iig-wardrobe-transfer-window" role="dialog" aria-modal="true" aria-labelledby="iig-wardrobe-transfer-title">' +
+            '<header class="iig-wardrobe-transfer-header">' +
+                '<div><strong id="iig-wardrobe-transfer-title"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i> Добавить из другой папки</strong><small>Перенос в «' + escapeHtml(destination.name) + '»</small></div>' +
+                '<button type="button" class="menu_button iig-wardrobe-transfer-close" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button>' +
+            '</header>' +
+            '<div class="iig-wardrobe-transfer-source"><label for="iig-wardrobe-transfer-source">Откуда добавить</label>' +
+                '<select id="iig-wardrobe-transfer-source" class="text_pole">' +
+                    sourceOptions.map((folder, index) => '<option value="' + escapeHtml(folder.id) + '"' + (index === 0 ? ' selected' : '') + '>' + escapeHtml(folder.name) + '</option>').join('') +
+                '</select><button type="button" class="menu_button iig-wardrobe-transfer-select-all">Выбрать все</button>' +
+            '</div><div class="iig-wardrobe-transfer-items" aria-live="polite"></div>' +
+            '<footer class="iig-wardrobe-transfer-footer"><span class="iig-wardrobe-transfer-count">Выбрано: 0</span>' +
+                '<button type="button" class="menu_button iig-wardrobe-transfer-submit" disabled><i class="fa-solid fa-folder-arrow-right" aria-hidden="true"></i> Добавить выбранное</button>' +
+            '</footer></section>';
+    document.body.appendChild(overlay);
+
+    const list = overlay.querySelector('.iig-wardrobe-transfer-items');
+    const count = overlay.querySelector('.iig-wardrobe-transfer-count');
+    const submit = overlay.querySelector('.iig-wardrobe-transfer-submit');
+    const sourceSelect = overlay.querySelector('#iig-wardrobe-transfer-source');
+    const selectedIds = new Set();
+    const close = () => overlay.remove();
+
+    const updateCount = () => {
+        const amount = selectedIds.size;
+        count.textContent = 'Выбрано: ' + amount;
+        submit.disabled = amount === 0;
+        const boxes = [...list.querySelectorAll('input[type="checkbox"]')];
+        overlay.querySelector('.iig-wardrobe-transfer-select-all').textContent =
+            boxes.length && boxes.every(box => box.checked) ? 'Снять выбор' : 'Выбрать все';
+    };
+    const renderSourceItems = () => {
+        selectedIds.clear();
+        const sourceId = sourceSelect.value;
+        const sourceItems = settings.wardrobeItems.filter(item => item && item.target === target &&
+            (sourceId === 'unfiled' ? !item.folderId : item.folderId === sourceId));
+        list.innerHTML = sourceItems.length
+            ? '<div class="iig-wardrobe-transfer-grid">' + sourceItems.map(item =>
+                '<label class="iig-wardrobe-transfer-card">' +
+                    '<input type="checkbox" value="' + escapeHtml(item.id) + '">' +
+                    '<span class="iig-wardrobe-transfer-check"><i class="fa-solid fa-check" aria-hidden="true"></i></span>' +
+                    renderItemCardMedia(item, 'outfit') +
+                    '<span class="iig-wardrobe-transfer-name">' + escapeHtml(item.name || 'Без названия') + '</span>' +
+                '</label>').join('') + '</div>'
+            : '<div class="iig-wardrobe-transfer-empty"><i class="fa-regular fa-folder-open"></i><span>В этой папке пока нет нарядов</span></div>';
+        updateCount();
+    };
+
+    sourceSelect.addEventListener('change', renderSourceItems);
+    list.addEventListener('change', event => {
+        const checkbox = event.target.closest('input[type="checkbox"]');
+        if (!checkbox) return;
+        if (checkbox.checked) selectedIds.add(checkbox.value);
+        else selectedIds.delete(checkbox.value);
+        checkbox.closest('.iig-wardrobe-transfer-card')?.classList.toggle('is-selected', checkbox.checked);
+        updateCount();
+    });
+    overlay.querySelector('.iig-wardrobe-transfer-select-all').addEventListener('click', () => {
+        const boxes = [...list.querySelectorAll('input[type="checkbox"]')];
+        const selectAll = boxes.some(box => !box.checked);
+        boxes.forEach(box => {
+            box.checked = selectAll;
+            box.closest('.iig-wardrobe-transfer-card')?.classList.toggle('is-selected', selectAll);
+            if (selectAll) selectedIds.add(box.value);
+            else selectedIds.delete(box.value);
+        });
+        updateCount();
+    });
+    submit.addEventListener('click', () => {
+        const moving = settings.wardrobeItems.filter(item => selectedIds.has(item.id) && item.target === target);
+        if (!moving.length) return;
+        moving.forEach(item => { item.folderId = destinationId; });
+        saveSettings();
+        close();
+        renderQuickWardrobeList();
+        toastr.success('Перенесено в «' + destination.name + '»: ' + moving.length, 'Гардероб');
+    });
+    overlay.querySelector('.iig-wardrobe-transfer-close').addEventListener('click', close);
+    overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+    renderSourceItems();
+}
 function renameWardrobeFolder(target) {
     const settings = getSettings(), id = getWardrobeFolderFilter(target), folder = getWardrobeFolders(target, settings).find(item => item.id === id);
     if (!folder) return;
@@ -13434,7 +13534,8 @@ function renderQuickWardrobeList() {
         <button type="button" class="iig-wardrobe-folder-back" data-folder="all" ${folderFilter === 'all' ? 'disabled' : ''}><i class="fa-solid fa-folder-open"></i><span>Папки</span></button>
         ${currentFolder ? `<i class="fa-solid fa-chevron-right iig-folder-separator"></i><span class="iig-wardrobe-folder-current"><i class="fa-solid fa-folder"></i> ${escapeHtml(currentFolder.name)}</span><button type="button" class="iig-wardrobe-folder-rename" title="Переименовать"><i class="fa-solid fa-pen"></i></button><button type="button" class="iig-wardrobe-folder-delete" title="Удалить"><i class="fa-solid fa-trash"></i></button>` : folderFilter === 'unfiled' ? `<i class="fa-solid fa-chevron-right iig-folder-separator"></i><span class="iig-wardrobe-folder-current">Без папки</span>` : `<span class="iig-wardrobe-folder-count">${folders.length} папок · ${allItems.length} нарядов</span>`}
         <button type="button" class="iig-wardrobe-folder-add" title="Создать папку"><i class="fa-solid fa-folder-plus"></i><span>Новая папка</span></button>
-    </div>`;
+    
+        ${currentFolder ? `<button type="button" class="iig-wardrobe-add-from-folder" title="Добавить наряды из другой папки"><i class="fa-solid fa-folder-plus" aria-hidden="true"></i><span>Добавить из другой папки</span></button>` : ''}</div>`;
     const tagBar = folderFilter !== 'all' && tagsVisible && allTags.length ? `
         <div class="iig-wardrobe-tagbar" role="group" aria-label="Фильтр по тегу">
             <button type="button" class="iig-wardrobe-hide-tags-mode${iigWardrobeFilter.hideTagMode ? ' is-on' : ''}" aria-pressed="${iigWardrobeFilter.hideTagMode}" title="Выбрать теги одежды, которую нужно скрыть"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i><span>${iigWardrobeFilter.hideTagMode ? 'Выберите теги' : 'Скрыть теги'}</span></button>
@@ -13577,6 +13678,7 @@ function renderQuickWardrobeList() {
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
     content.querySelectorAll('.iig-wardrobe-folder[data-folder], .iig-wardrobe-folder-tile[data-folder]').forEach(button => button.addEventListener('click', () => { setWardrobeFolderFilter(target, button.dataset.folder); setWardrobeTagFilter(target, ''); renderQuickWardrobeList(); }));
     content.querySelector('.iig-wardrobe-folder-add')?.addEventListener('click', () => createWardrobeFolder(target));
+    content.querySelector('.iig-wardrobe-add-from-folder')?.addEventListener('click', () => openWardrobeAddFromFolder(target));
     content.querySelector('.iig-wardrobe-folder-rename')?.addEventListener('click', () => renameWardrobeFolder(target));
     content.querySelector('.iig-wardrobe-folder-delete')?.addEventListener('click', () => deleteWardrobeFolder(target));
     bindWardrobeCardSizeControl(content);

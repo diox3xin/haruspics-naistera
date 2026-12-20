@@ -13575,8 +13575,6 @@ function renderQuickWardrobeList() {
             ${hiddenTags.length ? `<button type="button" class="iig-wardrobe-clear-hidden-tags" title="Снова показывать одежду со всеми скрытыми тегами">Сбросить скрытые (${hiddenTags.length})</button>` : ''}
         </div>` : '';
     const toolbar = `
-        ${wardrobeCardSizeControlHtml(settings)}
-        ${folderBar}
         <div class="iig-wardrobe-sticky-tools">
         <div class="iig-wardrobe-toolbar">
             <input type="search" class="text_pole iig-wardrobe-search" placeholder="Поиск по названию и описанию" aria-label="Поиск одежды" value="${escapeHtml(iigWardrobeFilter.search)}">
@@ -13612,7 +13610,9 @@ function renderQuickWardrobeList() {
             <input type="file" class="iig-wardrobe-add-file" accept="image/*" multiple hidden>
         </div>
         ${tagBar}
-        </div>`;
+        </div>
+        ${wardrobeCardSizeControlHtml(settings)}
+        ${folderBar}`;
 
     const folderTiles = folderFilter === 'all' ? `<div class="iig-wardrobe-folder-grid">
         ${folders.map(folder => `<button type="button" class="iig-wardrobe-folder-tile" data-folder="${escapeHtml(folder.id)}"><i class="fa-solid fa-folder"></i><span>${escapeHtml(folder.name)}</span><small>${allItems.filter(item => wardrobeItemHasFolder(item, folder.id)).length} нарядов</small></button>`).join('')}

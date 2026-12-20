@@ -13477,7 +13477,7 @@ function renderQuickWardrobeList() {
     const body = items.length === 0
         ? `<div class="iig-no-outfits">
                 <i class="fa-solid fa-shirt" aria-hidden="true"></i>
-                <p>${allItems.length === 0 ? 'Нет нарядов в гардеробе' : (iigWardrobeFilter.favOnly && !allItems.some(item => item.favorite) ? 'Нет избранных нарядов' : 'Ничего не найдено')}</p>
+                <p>${allItems.length === 0 ? 'Нет нарядов в гардеробе' : (folderItems.length === 0 ? 'Папка пуста' : (iigWardrobeFilter.favOnly && !folderItems.some(item => item.favorite) ? 'Нет избранных нарядов' : 'Ничего не найдено'))}</p>
                 ${allItems.length === 0 ? '<small>Нажмите «+» для фото или «Текст» без картинки</small>' : ''}
            </div>`
         : `<div class="iig-wardrobe-grid${selecting ? ' iig-wardrobe-selecting' : ''}">${items.map(item => {
@@ -14574,6 +14574,7 @@ async function importWardrobeFromFile(file) {
     if (!Array.isArray(settings.hairstyleItems)) settings.hairstyleItems = [];
     if (!Array.isArray(settings.makeupItems)) settings.makeupItems = [];
     if (!Array.isArray(settings.accessoryItems)) settings.accessoryItems = [];
+    if (!Array.isArray(settings.wardrobeFolders)) settings.wardrobeFolders = [];
     const known = new Set(getWardrobeImageItems(settings).map(item => item.id));
     const knownFolderIds = new Set((settings.wardrobeFolders || []).map(folder => folder.id));
     for (const folder of (Array.isArray(data.wardrobeFolders) ? data.wardrobeFolders : [])) {

@@ -13435,7 +13435,7 @@ function renderQuickWardrobeList() {
         ${currentFolder ? `<i class="fa-solid fa-chevron-right iig-folder-separator"></i><span class="iig-wardrobe-folder-current"><i class="fa-solid fa-folder"></i> ${escapeHtml(currentFolder.name)}</span><button type="button" class="iig-wardrobe-folder-rename" title="Переименовать"><i class="fa-solid fa-pen"></i></button><button type="button" class="iig-wardrobe-folder-delete" title="Удалить"><i class="fa-solid fa-trash"></i></button>` : folderFilter === 'unfiled' ? `<i class="fa-solid fa-chevron-right iig-folder-separator"></i><span class="iig-wardrobe-folder-current">Без папки</span>` : `<span class="iig-wardrobe-folder-count">${folders.length} папок · ${allItems.length} нарядов</span>`}
         <button type="button" class="iig-wardrobe-folder-add" title="Создать папку"><i class="fa-solid fa-folder-plus"></i><span>Новая папка</span></button>
     </div>`;
-    const tagBar = tagsVisible && allTags.length ? `<div class="iig-wardrobe-tagbar" aria-label="Фильтр по тегам">
+    const tagBar = folderFilter !== 'all' && tagsVisible && allTags.length ? `<div class="iig-wardrobe-tagbar" aria-label="Фильтр по тегам">
         <button type="button" class="iig-wardrobe-tag-filter${!getWardrobeTagFilter(target) ? ' is-active' : ''}" data-tag="">Все теги</button>
         ${allTags.map(tag => `<button type="button" class="iig-wardrobe-tag-filter${getWardrobeTagFilter(target).toLowerCase() === tag.toLowerCase() ? ' is-active' : ''}" data-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`).join('')}
     </div>`;

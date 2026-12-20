@@ -13469,6 +13469,7 @@ function renderQuickWardrobeList() {
                 </div>
             </details>
             <button type="button" class="menu_button iig-wardrobe-pill iig-wardrobe-auto${settings.wardrobeAutoDescribe ? ' is-on' : ''}" aria-pressed="${!!settings.wardrobeAutoDescribe}" title="Авто: описывать наряд сразу после добавления картинки"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>Авто</span></button>
+            <button type="button" class="menu_button iig-wardrobe-pill iig-wardrobe-tags-toggle${tagsVisible ? ' is-on' : ''}" aria-pressed="${tagsVisible}" title="${tagsVisible ? 'Скрыть теги' : 'Показать теги'}"><i class="fa-solid fa-tags" aria-hidden="true"></i><span>Теги</span></button>
             <details class="iig-wardrobe-filter iig-wardrobe-more">
                 <summary title="Ещё: выбрать несколько, экспорт, импорт" aria-label="Ещё"><i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></summary>
                 <div class="iig-wardrobe-filter-menu">

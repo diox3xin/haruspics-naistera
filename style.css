@@ -4941,3 +4941,149 @@ body.iig-fusion-window-open { overflow: hidden !important; }
         gap: 8px;
     }
 }
+
+
+/* Wardrobe: import outfits into the currently open folder. */
+.iig-wardrobe-add-from-folder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 8px 13px;
+    border: 1px solid var(--iig-wr-border, rgba(174, 143, 226, .35));
+    border-radius: 12px;
+    background: rgba(153, 113, 214, .12);
+    color: var(--iig-wr-text, inherit);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.iig-wardrobe-add-from-folder:hover { background: rgba(169, 132, 235, .22); }
+.iig-wardrobe-transfer-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(8, 6, 13, .78);
+    backdrop-filter: blur(7px);
+    -webkit-backdrop-filter: blur(7px);
+}
+.iig-wardrobe-transfer-window {
+    display: flex;
+    flex-direction: column;
+    width: min(760px, 96vw);
+    max-height: min(820px, 90vh);
+    overflow: hidden;
+    border: 1px solid rgba(174, 143, 226, .48);
+    border-radius: 18px;
+    background: var(--SmartThemeBlurTintColor, #1b1722);
+    color: var(--SmartThemeBodyColor, #eee8f5);
+    box-shadow: 0 18px 70px rgba(0, 0, 0, .55);
+}
+.iig-wardrobe-transfer-header,
+.iig-wardrobe-transfer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid rgba(174, 143, 226, .2);
+}
+.iig-wardrobe-transfer-header > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.iig-wardrobe-transfer-header strong { font-size: 1.08em; }
+.iig-wardrobe-transfer-header small { opacity: .7; }
+.iig-wardrobe-transfer-close { flex: 0 0 auto; }
+.iig-wardrobe-transfer-source {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+}
+.iig-wardrobe-transfer-source label { flex: 0 0 auto; opacity: .8; }
+.iig-wardrobe-transfer-source select { flex: 1 1 auto; min-width: 0; }
+.iig-wardrobe-transfer-items { min-height: 150px; overflow: auto; padding: 4px 16px 16px; }
+.iig-wardrobe-transfer-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+    gap: 12px;
+}
+.iig-wardrobe-transfer-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid rgba(174, 143, 226, .22);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .035);
+    cursor: pointer;
+}
+.iig-wardrobe-transfer-card.is-selected {
+    border-color: #b89aff;
+    box-shadow: 0 0 0 2px rgba(184, 154, 255, .28);
+}
+.iig-wardrobe-transfer-card input {
+    position: absolute;
+    top: 9px;
+    left: 9px;
+    z-index: 2;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: #a986ed;
+}
+.iig-wardrobe-transfer-card > img,
+.iig-wardrobe-transfer-card > .iig-wardrobe-card-img {
+    width: 100%;
+    height: 150px;
+    object-fit: cover;
+}
+.iig-wardrobe-transfer-check {
+    display: none;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+    width: 23px;
+    height: 23px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: #a986ed;
+    color: #17111f;
+}
+.iig-wardrobe-transfer-card.is-selected .iig-wardrobe-transfer-check { display: flex; }
+.iig-wardrobe-transfer-name {
+    padding: 8px 9px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.iig-wardrobe-transfer-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 170px;
+    opacity: .65;
+}
+.iig-wardrobe-transfer-empty i { font-size: 2em; }
+.iig-wardrobe-transfer-footer { border-top: 1px solid rgba(174, 143, 226, .2); border-bottom: 0; }
+.iig-wardrobe-transfer-submit:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 600px) {
+    .iig-wardrobe-add-from-folder { white-space: normal; }
+    .iig-wardrobe-transfer-overlay { padding: 8px; }
+    .iig-wardrobe-transfer-window { width: 100%; max-height: 94vh; }
+    .iig-wardrobe-transfer-source { flex-wrap: wrap; }
+    .iig-wardrobe-transfer-source label { width: 100%; }
+    .iig-wardrobe-transfer-source select { flex-basis: 100%; }
+    .iig-wardrobe-transfer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .iig-wardrobe-transfer-card > img,
+    .iig-wardrobe-transfer-card > .iig-wardrobe-card-img { height: 125px; }
+    .iig-wardrobe-transfer-footer { align-items: stretch; flex-direction: column; }
+    .iig-wardrobe-transfer-submit { width: 100%; }
+}

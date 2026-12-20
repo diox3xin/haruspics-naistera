@@ -13643,7 +13643,7 @@ function renderQuickWardrobeList() {
         ${folderBar}`;
 
     const folderTiles = folderFilter === 'all' ? `<div class="iig-wardrobe-folder-grid">
-        ${folders.map(folder => `<button type="button" class="iig-wardrobe-folder-tile" data-folder="${escapeHtml(folder.id)}"><i class="fa-solid fa-folder"></i><span>${escapeHtml(folder.name)}</span><small>${allItems.filter(item => wardrobeItemHasFolder(item, folder.id)).length} нарядов</small></button>`).join('')}
+        ${folders.map(folder => '<div class="iig-wardrobe-folder-tile-wrap' + (folder.pinned ? ' is-pinned' : '') + '" data-folder-wrap="' + escapeHtml(folder.id) + '"><button type="button" class="iig-wardrobe-folder-open" data-folder="' + escapeHtml(folder.id) + '"><i class="fa-solid fa-folder"></i><span>' + escapeHtml(folder.name) + '</span><small>' + allItems.filter(item => wardrobeItemHasFolder(item, folder.id)).length + ' нарядов</small></button><button type="button" class="iig-wardrobe-folder-menu" aria-label="Действия с папкой ' + escapeHtml(folder.name) + '" aria-expanded="false"><i class="fa-solid fa-ellipsis"></i></button><div class="iig-wardrobe-folder-menu-pop" hidden><button type="button" data-folder-action="rename"><i class="fa-solid fa-pen"></i> Переименовать</button><button type="button" data-folder-action="pin"><i class="fa-solid fa-thumbtack"></i> ' + (folder.pinned ? 'Открепить' : 'Закрепить наверху') + '</button><button type="button" data-folder-action="delete" class="is-danger"><i class="fa-solid fa-trash"></i> Удалить</button></div>' + (folder.pinned ? '<span class="iig-wardrobe-folder-pin-mark"><i class="fa-solid fa-thumbtack"></i></span>' : '') + '</div>').join('')}
         ${allItems.some(item => getWardrobeItemFolderIds(item).length === 0) ? `<button type="button" class="iig-wardrobe-folder-tile" data-folder="unfiled"><i class="fa-regular fa-folder"></i><span>Без папки</span><small>${allItems.filter(item => getWardrobeItemFolderIds(item).length === 0).length} нарядов</small></button>` : ''}
         ${folders.length === 0 && !allItems.some(item => getWardrobeItemFolderIds(item).length === 0) ? '<div class="iig-no-outfits"><i class="fa-regular fa-folder-open"></i><p>Папок пока нет</p><small>Нажмите «Новая папка», чтобы создать первую.</small></div>' : ''}
     </div>` : '';
@@ -13731,7 +13731,17 @@ function renderQuickWardrobeList() {
         </div>`;
 
     content.innerHTML = kindSwitch + toolbar + body + (selecting ? bulkDock : footer);
-    content.querySelectorAll('.iig-wardrobe-folder[data-folder], .iig-wardrobe-folder-tile[data-folder]').forEach(button => button.addEventListener('click', () => { setWardrobeFolderFilter(target, button.dataset.folder); setWardrobeTagFilter(target, ''); renderQuickWardrobeList(); }));
+    content.querySelectorAll('.iig-wardrobe-folder[data-folder], .iig-wardrobe-folder-open[data-folder]').forEach(button => button.addEventListener('click', () => { setWardrobeFolderFilter(target, button.dataset.folder); setWardrobeTagFilter(target, ''); renderQuickWardrobeList(); }));
+    content.querySelectorAll('.iig-wardrobe-folder-tile-wrap').forEach(tile => {
+        const menuButton = tile.querySelector('.iig-wardrobe-folder-menu'), menu = tile.querySelector('.iig-wardrobe-folder-menu-pop');
+        menuButton?.addEventListener('click', event => { event.stopPropagation(); content.querySelectorAll('.iig-wardrobe-folder-menu-pop').forEach(other => { if (other !== menu) other.hidden = true; }); menu.hidden = !menu.hidden; menuButton.setAttribute('aria-expanded', String(!menu.hidden)); });
+        menu?.querySelectorAll('[data-folder-action]').forEach(action => action.addEventListener('click', event => {
+            event.stopPropagation(); const id = tile.dataset.folderWrap;
+            if (action.dataset.folderAction === 'rename') renameWardrobeFolderById(target, id);
+            if (action.dataset.folderAction === 'pin') toggleWardrobeFolderPin(target, id);
+            if (action.dataset.folderAction === 'delete') deleteWardrobeFolderById(target, id);
+        }));
+    });
     content.querySelector('.iig-wardrobe-folder-back')?.addEventListener('click', () => {
         setWardrobeFolderFilter(target, 'all');
         setWardrobeTagFilter(target, '');

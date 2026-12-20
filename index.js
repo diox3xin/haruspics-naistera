@@ -13281,7 +13281,7 @@ function openWardrobeAddFromFolder(target) {
         saveSettings();
         close();
         renderQuickWardrobeList();
-        toastr.success('Перенесено в «' + destination.name + '»: ' + moving.length, 'Гардероб');
+        toastr.success('Добавлено в «' + destination.name + '»: ' + moving.length, 'Гардероб');
     });
     overlay.querySelector('.iig-wardrobe-transfer-close').addEventListener('click', close);
     overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
@@ -14690,6 +14690,7 @@ function sanitizeImportedWardrobeItem(raw, kind) {
         item.category = Object.hasOwn(WARDROBE_CATEGORIES, String(raw.category)) ? String(raw.category) : 'full';
         item.tags = normalizeWardrobeTags(raw.tags);
         if (typeof raw.folderId === 'string' && /^[\w-]{1,120}$/.test(raw.folderId)) item.folderId = raw.folderId;
+        if (Array.isArray(raw.folderIds)) item.folderIds = [...new Set(raw.folderIds.filter(id => typeof id === 'string' && /^[\w-]{1,120}$/.test(id)))];
         if (raw.favorite === true) item.favorite = true;
         if (Number(raw.lastWornAt) > 0) item.lastWornAt = Number(raw.lastWornAt);
         if (raw.refGen && typeof raw.refGen === 'object') {

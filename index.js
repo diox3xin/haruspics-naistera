@@ -14066,6 +14066,8 @@ function bindWardrobeAdd(container, target) {
                 try {
                     const resized = await resizeImageBase64(await readLibraryFileAsBase64(file), 512);
                     const item = addWardrobeItem(file.name.replace(/\.[^.]+$/, '').trim() || 'Outfit', resized, target, category);
+                    const selectedFolder = getWardrobeFolderFilter(target);
+                    if (selectedFolder !== 'all' && selectedFolder !== 'unfiled') item.folderId = selectedFolder;
                     item.tags = [...tags];
                     added.push(item);
                 } catch (error) {

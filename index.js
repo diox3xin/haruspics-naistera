@@ -13632,7 +13632,7 @@ function renderQuickWardrobeList() {
             <input type="file" class="iig-wardrobe-import-file" accept=".json,application/json" hidden>
             <button type="button" class="menu_button iig-wardrobe-add-text" title="Добавить наряд без фото (с эмодзи, символом или текстом)"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Текст</span></button>
             <button type="button" class="menu_button iig-wardrobe-add" title="Добавить одежду картинкой (можно несколько)" aria-label="Добавить одежду"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
-            <input type="file" class="iig-wardrobe-add-file" accept="image/*" multiple hidden>
+            <input type="file" class="iig-wardrobe-add-file" accept="image/*" multiple hidden><input type="file" class="iig-wardrobe-add-device-file" accept="*/*" multiple hidden>
         </div>
         ${tagBar}
         </div>
@@ -14207,6 +14207,19 @@ function renderQuickCosmeticList(content, target, kindSwitch, kind) {
 }
 
 /** "+" in the wardrobe: upload an outfit image (or create text/symbol outfit) for the current target. */
+function openWardrobeImageSourceDialog(onGallery, onDevice) {
+    document.getElementById('iig-wardrobe-image-source-overlay')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'iig-wardrobe-image-source-overlay';
+    overlay.className = 'iig-wardrobe-image-source-overlay';
+    overlay.innerHTML = '<section class="iig-wardrobe-image-source-dialog" role="dialog" aria-modal="true" aria-labelledby="iig-wardrobe-image-source-title"><button type="button" class="iig-wardrobe-image-source-close" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button><div class="iig-wardrobe-image-source-icon"><i class="fa-solid fa-images"></i></div><h3 id="iig-wardrobe-image-source-title">Добавить изображения</h3><p>Откуда загрузить наряды?</p><button type="button" class="iig-wardrobe-image-source-option" data-source="gallery"><i class="fa-solid fa-images"></i><span><strong>Из галереи</strong><small>Выбрать фотографии на телефоне</small></span><i class="fa-solid fa-chevron-right"></i></button><button type="button" class="iig-wardrobe-image-source-option" data-source="device"><i class="fa-solid fa-folder-open"></i><span><strong>С устройства</strong><small>Открыть приложение «Файлы» или папку</small></span><i class="fa-solid fa-chevron-right"></i></button></section>';
+    document.body.appendChild(overlay);
+    const close = () => overlay.remove();
+    overlay.querySelector('.iig-wardrobe-image-source-close').addEventListener('click', close);
+    overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+    overlay.querySelector('[data-source="gallery"]').addEventListener('click', () => { close(); onGallery(); });
+    overlay.querySelector('[data-source="device"]').addEventListener('click', () => { close(); onDevice(); });
+}
 function bindWardrobeAdd(container, target) {
     container.querySelector('.iig-wardrobe-add-text')?.addEventListener('click', async () => {
         const result = await openTextWardrobeItemDialog('outfit');
@@ -14218,49 +14231,40 @@ function bindWardrobeAdd(container, target) {
         if (selectedFolder !== 'all' && selectedFolder !== 'unfiled') { added.folderId = selectedFolder; added.folderIds = [selectedFolder]; }
         added.tags = [...tags];
         if (result.description) updateWardrobeItemDescription(added.id, result.description);
-        setActiveWardrobe(added.id, target);
-        saveSettings();
-        renderQuickWardrobeList();
+        setActiveWardrobe(added.id, target); saveSettings(); renderQuickWardrobeList();
         if (!isRpgWardrobeTarget(target)) renderWardrobeGrid(target);
         updateFloatingButtonBadge();
     });
     const button = container.querySelector('.iig-wardrobe-add');
-    const input = container.querySelector('.iig-wardrobe-add-file');
-    button?.addEventListener('click', () => input?.click());
-    input?.addEventListener('change', async () => {
-        const files = [...(input.files || [])];
-        if (!files.length) return;
+    const galleryInput = container.querySelector('.iig-wardrobe-add-file');
+    const deviceInput = container.querySelector('.iig-wardrobe-add-device-file');
+    button?.addEventListener('click', () => openWardrobeImageSourceDialog(() => galleryInput?.click(), () => deviceInput?.click()));
+    const handleFiles = async input => {
+        const files = [...(input.files || [])]; if (!files.length) return;
         const category = iigWardrobeFilter.category in WARDROBE_CATEGORIES ? iigWardrobeFilter.category : 'full';
-        // The tag being filtered goes onto the new outfits, so they stay in view.
         const tags = getSettings().wardrobeTagsVisible !== false && getWardrobeTagFilter(target) ? [getWardrobeTagFilter(target)] : [];
         const added = [];
         try {
             for (const file of files) {
                 try {
+                    if (file.type && !file.type.startsWith('image/')) throw new Error('Это не изображение');
                     const resized = await resizeImageBase64(await readLibraryFileAsBase64(file), 512);
-                    const item = addWardrobeItem(file.name.replace(/\.[^.]+$/, '').trim() || 'Outfit', resized, target, category);
+                    const item = addWardrobeItem(file.name.replace(/\\.[^.]+$/, '').trim() || 'Outfit', resized, target, category);
                     const selectedFolder = getWardrobeFolderFilter(target);
-                    if (selectedFolder !== 'all' && selectedFolder !== 'unfiled') item.folderId = selectedFolder;
-                    item.tags = [...tags];
-                    added.push(item);
-                } catch (error) {
-                    toastr.error(`Не удалось добавить «${file.name}»: ${error.message}`, 'Гардероб');
-                }
+                    if (selectedFolder !== 'all' && selectedFolder !== 'unfiled') { item.folderId = selectedFolder; item.folderIds = [selectedFolder]; }
+                    item.tags = [...tags]; added.push(item);
+                } catch (error) { toastr.error('Не удалось добавить «' + file.name + '»: ' + error.message, 'Гардероб'); }
             }
             if (!added.length) return;
-            renderQuickWardrobeList();
-            if (target === 'char' || target === 'user') renderWardrobeGrid(target);
-            saveSettings();
-            const auto = getSettings().wardrobeAutoDescribe;
-            const tail = auto ? ' — описываю…' : '';
-            toastr.success(added.length > 1 ? `Добавлено: ${added.length}${tail}` : `Добавлено: ${added[0].name}${tail}`, 'Гардероб');
+            renderQuickWardrobeList(); if (target === 'char' || target === 'user') renderWardrobeGrid(target); saveSettings();
+            const tail = getSettings().wardrobeAutoDescribe ? ' — описываю…' : '';
+            toastr.success(added.length > 1 ? 'Добавлено: ' + added.length + tail : 'Добавлено: ' + added[0].name + tail, 'Гардероб');
             autoDescribeWardrobeItems(added);
-        } finally {
-            input.value = '';
-        }
-    });
+        } finally { input.value = ''; }
+    };
+    galleryInput?.addEventListener('change', () => handleFiles(galleryInput));
+    deviceInput?.addEventListener('change', () => handleFiles(deviceInput));
 }
-
 function filterWardrobeItems(items, filter) {
     const category = filter?.category || 'all';
     const needle = String(filter?.search || '').trim().toLowerCase().replace(/^#/, '');

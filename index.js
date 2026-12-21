@@ -6468,7 +6468,6 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
     const endpoint = String(settings.endpoint || 'https://mixmedia.tech').trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
     const apiBase = `${endpoint}/api/v1`;
     const apiKey = String(settings.apiKey || '').trim();
-    const configuredModel = String(settings.model || 'nano-banana-lite-edit').trim();
     if (!apiKey) throw new Error('MixMedia: не указан API-ключ');
     if (!model) throw new Error('MixMedia: не указана модель');
 

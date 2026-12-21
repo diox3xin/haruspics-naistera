@@ -6480,7 +6480,7 @@ async function mixMediaBridgeRequest(route, payload, options = {}) {
     let result;
     try { result = responseText ? JSON.parse(responseText) : {}; }
     catch {
-        if (response.status === 404 || /text\\/html/i.test(response.headers.get('content-type') || '')) {
+        if (response.status === 404 || /text\/html/i.test(response.headers.get('content-type') || '')) {
             throw new Error('Серверный модуль Harupics MixMedia Bridge не найден. Его нужно установить в папку plugins SillyTavern и включить Server Plugins.');
         }
         throw new Error(`MixMedia bridge вернул некорректный ответ (HTTP ${response.status})`);

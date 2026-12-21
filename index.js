@@ -6549,7 +6549,10 @@ async function mixMediaBridgeRequest(route, payload, options = {}) {
     try {
         response = await fetch(`/api/plugins/harupics-mixmedia/${route}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                ...(SillyTavern.getContext()?.getRequestHeaders?.() || {}),
+                'Content-Type': 'application/json',
+            },
             body: JSON.stringify(payload),
             signal: options.signal,
         });

@@ -8752,30 +8752,33 @@ function setPromptPanelExpanded(panel, messageId, expanded) {
 }
 
 function updatePromptSlot2Chrome(panel, messageId, { status = '', error = false } = {}) {
-    const slot = panel?.querySelector('.iig-prompt-slot-2');
-    if (!slot) return;
+    if (!panel) return;
     const message = SillyTavern.getContext().chat?.[messageId];
     const state = message?.extra?.iig_prompt_block_2 || {};
     const prompt = String(state.prompt || '');
     const key = getPromptSlotControllerKey(messageId, 2);
     const writing = activePromptAbortControllers.has(key);
     const drawing = activeAbortControllers.has(key);
-    slot.classList.toggle('is-busy', writing || drawing);
-    slot.classList.toggle('has-error', Boolean(error));
+    panel.classList.toggle('is-busy-2', writing || drawing);
+    const slot = panel.querySelector('.iig-prompt-slot-2');
+    if (slot) {
+        slot.classList.toggle('is-busy', writing || drawing);
+        slot.classList.toggle('has-error', Boolean(error));
+    }
     const [chipText, chipState] = writing ? ['пишу промпт', 'busy'] : drawing ? ['рисую', 'busy'] : error ? ['ошибка', 'error'] : prompt ? ['готов', 'ready'] : ['пусто', 'empty'];
-    slot.querySelectorAll('.iig-prompt-chip-2').forEach(chip => {
+    panel.querySelectorAll('.iig-prompt-chip-2').forEach(chip => {
         chip.textContent = chipText;
         chip.dataset.state = chipState;
         chip.title = error ? status : '';
     });
-    const statusLine = slot.querySelector('.iig-prompt-status-2');
+    const statusLine = panel.querySelector('.iig-prompt-status-2');
     if (statusLine && status) statusLine.textContent = status;
-    const badge = slot.querySelector('.iig-pp-busy-badge-2');
+    const badge = panel.querySelector('.iig-pp-busy-badge-2');
     if (badge) badge.textContent = writing ? 'Пишу промпт…' : drawing ? 'Рисую…' : '';
-    slot.querySelectorAll('.iig-prompt-cancel-2').forEach(cancel => { cancel.hidden = !(writing || drawing); });
-    slot.querySelectorAll('.iig-prompt-generate-2').forEach(generate => { generate.hidden = writing; });
-    slot.querySelectorAll('.iig-image-from-prompt-2').forEach(button => button.classList.toggle('disabled', drawing));
-    const ratioBadge = slot.querySelector('.iig-pp-ratio-badge-2');
+    panel.querySelectorAll('.iig-prompt-cancel-2').forEach(cancel => { cancel.hidden = !(writing || drawing); });
+    panel.querySelectorAll('.iig-prompt-generate-2').forEach(generate => { generate.hidden = writing; });
+    panel.querySelectorAll('.iig-image-from-prompt-2').forEach(button => button.classList.toggle('disabled', drawing));
+    const ratioBadge = panel.querySelector('.iig-pp-ratio-badge-2');
     if (ratioBadge && state.aspectRatio) {
         ratioBadge.textContent = state.aspectRatio;
         ratioBadge.hidden = false;
@@ -8936,35 +8939,34 @@ function renderPromptPanel(panel, messageId) {
     const image2 = safeImagePath2 ? escapeHtml(safeImagePath2) : '';
     const ratioLabel1 = state.aspectRatio || (instruction.aspectRatioMode && instruction.aspectRatioMode !== 'inherit' ? (instruction.aspectRatioMode === 'random' ? 'rand' : instruction.aspectRatioMode) : '');
     const ratioLabel2 = state2.aspectRatio || (instruction2.aspectRatioMode && instruction2.aspectRatioMode !== 'inherit' ? (instruction2.aspectRatioMode === 'random' ? 'rand' : instruction2.aspectRatioMode) : '');
+    const slot2FigureHtml = showSlot2 && image2 ? `<figure class="iig-pp-figure iig-pp-figure-2">
+        <button type="button" class="iig-pp-image-open-2" title="Открыть на весь экран"><img class="iig-prompt-result-image" src="${image2}" alt="${escapeHtml(state2.prompt || 'Картинка (слот 2)')}"></button>
+        <span class="iig-pp-busy-badge iig-pp-busy-badge-2" aria-live="polite"></span>
+        <figcaption class="iig-pp-figure-actions">
+            <button type="button" class="iig-pp-image-btn iig-pp-image-download-2" title="Скачать картинку" aria-label="Скачать"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
+            <button type="button" class="iig-pp-image-btn iig-image-from-prompt-2" title="Перерисовать слот 2" aria-label="Перерисовать"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+            <button type="button" class="iig-pp-image-btn iig-prompt-cancel-2" hidden title="Остановить" aria-label="Остановить"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
+            <button type="button" class="iig-pp-image-btn iig-pp-image-full-2" title="Открыть на весь экран" aria-label="На весь экран"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+            ${image ? '' : `<button type="button" class="iig-pp-image-btn iig-pp-details iig-prompt-panel-toggle" aria-expanded="${expanded}" title="Подробнее: промпт и настройки"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Подробнее</span></button>`}
+        </figcaption>
+    </figure>` : '';
+    const slot2DockHtml = showSlot2 ? `<span class="iig-pp-dock-sep" aria-hidden="true"></span><span class="iig-pp-dock-slot-tag" title="Слот 2: ${escapeHtml(instruction2.name)}">2</span><button type="button" class="iig-pp-icon iig-prompt-generate-2" title="Слот 2 (${escapeHtml(instruction2.name)}): написать промпт" aria-label="Написать промпт (слот 2)"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button><button type="button" class="iig-pp-icon iig-image-from-prompt-2" title="Слот 2 (${escapeHtml(instruction2.name)}): нарисовать картинку" aria-label="Нарисовать картинку (слот 2)"><i class="fa-solid fa-image" aria-hidden="true"></i></button><button type="button" class="iig-pp-icon iig-pp-icon-stop iig-prompt-cancel-2" hidden title="Остановить слот 2" aria-label="Остановить слот 2"><i class="fa-solid fa-stop" aria-hidden="true"></i></button><span class="iig-pp-dock-status iig-prompt-chip-2" aria-live="polite"></span>` : '';
     const slot2Html = showSlot2 ? `
-        <div class="iig-prompt-slot-2${image2 ? ' has-image' : ''}">
-            ${image2 ? `<figure class="iig-pp-figure">
-                <button type="button" class="iig-pp-image-open-2" title="Открыть на весь экран"><img class="iig-prompt-result-image" src="${image2}" alt="${escapeHtml(state2.prompt || 'Картинка (слот 2)')}"></button>
-                <span class="iig-pp-busy-badge iig-pp-busy-badge-2" aria-live="polite"></span>
-                <figcaption class="iig-pp-figure-actions">
-                    <button type="button" class="iig-pp-image-btn iig-pp-image-download-2" title="Скачать картинку" aria-label="Скачать"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
-                    <button type="button" class="iig-pp-image-btn iig-image-from-prompt-2" title="Перерисовать слот 2" aria-label="Перерисовать"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
-                    <button type="button" class="iig-pp-image-btn iig-prompt-cancel-2" hidden title="Остановить" aria-label="Остановить"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
-                    <button type="button" class="iig-pp-image-btn iig-pp-image-full-2" title="Открыть на весь экран" aria-label="На весь экран"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
-                </figcaption>
-            </figure>` : ''}
+        <div class="iig-prompt-slot-2">
             <div class="iig-prompt-slot-2-head">
                 <span class="iig-pp-title"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Слот 2: ${escapeHtml(instruction2.name)} <span class="iig-pp-ratio-badge iig-pp-ratio-badge-2"${ratioLabel2 ? '' : ' hidden'}>${escapeHtml(ratioLabel2)}</span> <span class="iig-pp-chip iig-prompt-chip-2"></span></span>
                 <span class="iig-pp-main-actions">
-                    <button type="button" class="menu_button iig-pp-btn iig-prompt-generate-2" title="Написать промпт (слот 2)"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>Промпт</span></button>
-                    <button type="button" class="menu_button iig-pp-btn iig-prompt-cancel-2" hidden title="Остановить слот 2"><i class="fa-solid fa-stop" aria-hidden="true"></i><span>Стоп</span></button>
-                    <button type="button" class="menu_button iig-pp-btn iig-image-from-prompt-2" title="Нарисовать картинку (слот 2)"><i class="fa-solid fa-image" aria-hidden="true"></i><span>${image2 ? 'Перерисовать' : 'Картинка'}</span></button>
+                    <button type="button" class="menu_button iig-pp-pill iig-pp-primary iig-prompt-generate-2" title="Написать промпт (слот 2)"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Промпт</button>
+                    <button type="button" class="menu_button iig-pp-pill iig-pp-primary iig-prompt-cancel-2" hidden title="Остановить слот 2"><i class="fa-solid fa-stop" aria-hidden="true"></i> Стоп</button>
+                    <button type="button" class="menu_button iig-pp-pill iig-pp-primary iig-image-from-prompt-2" title="Нарисовать картинку (слот 2)"><i class="fa-solid fa-image" aria-hidden="true"></i> ${image2 ? 'Перерисовать' : 'Картинка'}</button>
                 </span>
             </div>
-            <details class="iig-prompt-slot-2-body"${expanded ? ' open' : ''}>
-                <summary>Промпт (слот 2)</summary>
-                <textarea class="text_pole iig-prompt-value-2" rows="4" placeholder="Промпт второго слота..."></textarea>
-                <div class="iig-pp-status iig-prompt-status-2" role="status"></div>
-            </details>
+            <textarea class="text_pole iig-prompt-value-2" rows="4" placeholder="Промпт второго слота..."></textarea>
+            <div class="iig-pp-status iig-prompt-status-2" role="status"></div>
         </div>` : '';
 
     panel.classList.add('iig-pp');
-    panel.classList.toggle('has-image', Boolean(image));
+    panel.classList.toggle('has-image', Boolean(image || image2));
     panel.innerHTML = `
         ${image ? `<figure class="iig-pp-figure">
             <button type="button" class="iig-pp-image-open" title="Открыть на весь экран"><img class="iig-prompt-result-image" src="${image}" alt="${escapeHtml(state.prompt || 'Картинка')}"></button>
@@ -8977,12 +8979,14 @@ function renderPromptPanel(panel, messageId) {
                 <button type="button" class="iig-pp-image-btn iig-pp-details iig-prompt-panel-toggle" aria-expanded="${expanded}" title="Подробнее: промпт и настройки"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Подробнее</span></button>
             </figcaption>
         </figure>` : ''}
-        ${image ? '' : `<div class="iig-pp-dock" role="toolbar" aria-label="Картинка к ответу">
+        ${slot2FigureHtml}
+        ${(image || image2) ? '' : `<div class="iig-pp-dock" role="toolbar" aria-label="Картинка к ответу">
             <button type="button" class="iig-pp-icon iig-prompt-generate" title="Написать промпт по этому ответу" aria-label="Написать промпт"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>
             <button type="button" class="iig-pp-icon iig-image-from-prompt" title="Нарисовать картинку (если промпта нет — сначала напишет его)" aria-label="Нарисовать картинку"><i class="fa-solid fa-image" aria-hidden="true"></i></button>
             <button type="button" class="iig-pp-icon iig-pp-icon-stop iig-prompt-cancel" hidden title="Остановить" aria-label="Остановить"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
             <button type="button" class="iig-pp-icon iig-prompt-auto-toggle${settings.promptAutoGenerate ? ' is-on' : ''}" aria-pressed="${!!settings.promptAutoGenerate}" title="Авто: промпт и картинка сами после каждого нового ответа" aria-label="Авто"><i class="fa-solid fa-robot" aria-hidden="true"></i></button>
             <span class="iig-pp-dock-status iig-prompt-chip" aria-live="polite"></span>
+            ${slot2DockHtml}
             <button type="button" class="iig-pp-icon iig-prompt-panel-toggle" aria-expanded="${expanded}" title="Подробнее: промпт и настройки" aria-label="Подробнее"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
         </div>`}
         <div class="iig-pp-head">
@@ -9024,9 +9028,9 @@ function renderPromptPanel(panel, messageId) {
                     <dt>Негатив</dt><dd>${escapeHtml(negative || 'не выбран')}</dd>
                 </dl>
             </details>
+            ${slot2Html}
         </div>
-        <div class="iig-pp-progress" aria-hidden="true"></div>
-        ${slot2Html}`;
+        <div class="iig-pp-progress" aria-hidden="true"></div>`;
 
     setPromptPanelExpanded(panel, messageId, expanded);
     updatePromptPanelChrome(panel, messageId);

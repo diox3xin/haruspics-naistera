@@ -6469,7 +6469,6 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
     const apiBase = `${endpoint}/api/v1`;
     const apiKey = String(settings.apiKey || '').trim();
     if (!apiKey) throw new Error('MixMedia: не указан API-ключ');
-    if (!model) throw new Error('MixMedia: не указана модель');
 
     const headers = { Authorization: `Bearer ${apiKey}` };
     const imageRefs = Array.isArray(refData?.imageRefs) ? refData.imageRefs.slice(0, 10) : [];

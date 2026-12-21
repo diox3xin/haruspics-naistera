@@ -90,22 +90,33 @@ test('text-to-image uses LiteRouter media endpoint without requiring an input im
     assert.match(calls[0].body.prompt, /a cat in a greenhouse/);
 });
 
-test('reference images use LiteRouter input_images data URLs, not the legacy image field', async () => {
-    reset();
+test('Nano Banana 2 Lite skips unsupported image references and keeps text directives', async () => {
+    reset({ model: 'venice-nano-banana-2-lite' });
     const refs = [
         { type: 'face', name: 'Ethan', mimeType: 'image/jpeg', data: '/9j/AAAA' },
         { type: 'face', name: 'Eva', mimeType: 'image/png', data: PNG },
     ];
-    await context.generateImageLiteRouter('two people in a cafe', '', { imageRefs: refs }, { aspectRatio: '3:2' });
+    await context.generateImageLiteRouter(
+        'two people in a cafe',
+        '',
+        { imageRefs: refs, textDirectives: ['[APPEARANCE: Ethan has dark hair.]'] },
+        { aspectRatio: '3:2' },
+    );
     assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0].body.input_images, [
-        'data:image/jpeg;base64,/9j/AAAA',
-        'data:image/png;base64,' + PNG,
-    ]);
+    assert.equal(calls[0].url, 'https://api.literouter.com/v1/images/generations');
+    assert.equal(calls[0].body.input_images, undefined);
     assert.equal(calls[0].body.image, undefined);
     assert.equal(calls[0].body.aspect_ratio, '3:2');
-    assert.match(calls[0].body.prompt, /Image 1 = face of "Ethan"/);
-    assert.match(calls[0].body.prompt, /Image 2 = face of "Eva"/);
+    assert.match(calls[0].body.prompt, /two people in a cafe/);
+    assert.match(calls[0].body.prompt, /Ethan has dark hair/);
+    assert.doesNotMatch(calls[0].body.prompt, /Image 1 = face/);
+});
+
+test('other LiteRouter image models can still receive input_images references', async () => {
+    reset({ model: 'some-other-image-model' });
+    const refs = [{ type: 'face', name: 'Eva', mimeType: 'image/png', data: PNG }];
+    await context.generateImageLiteRouter('portrait', '', { imageRefs: refs }, {});
+    assert.deepEqual(calls[0].body.input_images, ['data:image/png;base64,' + PNG]);
 });
 
 test('LiteRouter API errors are surfaced without losing the response body', async () => {

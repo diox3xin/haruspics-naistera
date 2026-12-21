@@ -6519,7 +6519,8 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
             ? getActiveNegativePrompt(settings)
             : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
         : String(options.negativePrompt || '').trim();
-    const fullPrompt = buildOpenAIPrompt(prompt, style, refData, negative, {
+    const promptRefData = imageRefs.length > 10 ? { ...refData, imageRefs } : refData;
+    const fullPrompt = buildOpenAIPrompt(prompt, style, promptRefData, negative, {
         withImages: imageUrls.length > 0,
         foldNegativeIntoPrompt: true,
     });

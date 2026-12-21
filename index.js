@@ -6479,7 +6479,12 @@ async function mixMediaBridgeRequest(route, payload, options = {}) {
     const responseText = await response.text();
     let result;
     try { result = responseText ? JSON.parse(responseText) : {}; }
-    catch { throw new Error(`MixMedia bridge вернул некорректный ответ (HTTP ${response.status})`); }
+    catch {
+        if (response.status === 404 || /text\\/html/i.test(response.headers.get('content-type') || '')) {
+            throw new Error('Серверный модуль Harupics MixMedia Bridge не найден. Его нужно установить в папку plugins SillyTavern и включить Server Plugins.');
+        }
+        throw new Error(`MixMedia bridge вернул некорректный ответ (HTTP ${response.status})`);
+    }
 
     if (!response.ok || result.code !== 200 || !result.data) {
         const message = result.msg || result.error || `HTTP ${response.status}`;

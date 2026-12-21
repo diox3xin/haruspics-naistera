@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 REPO_BASE="https://raw.githubusercontent.com/diox3xin/haruspics-naistera/fusion-2.0-combined/server-plugin"
-ST_DIR="\${ST_DIR:-}"
+ST_DIR="${ST_DIR:-}"
 if [[ -z "$ST_DIR" ]]; then
   for candidate in "$PWD" "$HOME/SillyTavern" "/root/SillyTavern" "/opt/SillyTavern"; do
     if [[ -f "$candidate/config.yaml" ]]; then ST_DIR="$candidate"; break; fi

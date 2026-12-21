@@ -13215,6 +13215,24 @@ function deleteWardrobeFolderById(target, id) {
     saveSettings(); renderQuickWardrobeList();
 }
 function toggleWardrobeFolderPin(target, id) { const folder = getWardrobeFolders(target).find(item => item.id === id); if (!folder) return; folder.pinned = !folder.pinned; saveSettings(); renderQuickWardrobeList(); }
+function openWardrobeFolderAddChoice(target, content) {
+    document.getElementById('iig-wardrobe-folder-add-choice')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'iig-wardrobe-folder-add-choice';
+    overlay.className = 'iig-wardrobe-folder-add-choice-overlay';
+    overlay.innerHTML = '<section class="iig-wardrobe-folder-add-choice-dialog" role="dialog" aria-modal="true" aria-labelledby="iig-wardrobe-folder-add-choice-title"><button type="button" class="iig-wardrobe-folder-add-choice-close" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button><div class="iig-wardrobe-folder-add-choice-icon"><i class="fa-solid fa-folder-plus"></i></div><h3 id="iig-wardrobe-folder-add-choice-title">Добавить в папку</h3><p>Выбери, откуда добавить наряды</p><button type="button" class="iig-wardrobe-folder-add-choice-option" data-choice="wardrobe"><i class="fa-solid fa-shirt"></i><span><strong>Из гардероба</strong><small>Выбрать наряды из других папок или «Без папки»</small></span><i class="fa-solid fa-chevron-right"></i></button><button type="button" class="iig-wardrobe-folder-add-choice-option" data-choice="device"><i class="fa-solid fa-mobile-screen-button"></i><span><strong>С устройства</strong><small>Загрузить изображения с телефона или компьютера</small></span><i class="fa-solid fa-chevron-right"></i></button></section>';
+    document.body.appendChild(overlay);
+    const close = () => overlay.remove();
+    overlay.querySelector('.iig-wardrobe-folder-add-choice-close').addEventListener('click', close);
+    overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+    overlay.querySelector('[data-choice="wardrobe"]').addEventListener('click', () => { close(); openWardrobeAddFromFolder(target); });
+    overlay.querySelector('[data-choice="device"]').addEventListener('click', () => {
+        close();
+        const input = content.querySelector('.iig-wardrobe-add-file');
+        if (input) input.click();
+        else toastr.error('Не удалось открыть выбор файлов', 'Гардероб');
+    });
+}
 function openWardrobeAddFromFolder(target) {
     const settings = getSettings();
     const destinationId = getWardrobeFolderFilter(target);
@@ -13745,7 +13763,7 @@ function renderQuickWardrobeList() {
         renderQuickWardrobeList();
     });
     content.querySelector('.iig-wardrobe-folder-add')?.addEventListener('click', () => createWardrobeFolder(target));
-    content.querySelector('.iig-wardrobe-add-from-folder')?.addEventListener('click', () => openWardrobeAddFromFolder(target));
+    content.querySelector('.iig-wardrobe-add-from-folder')?.addEventListener('click', () => openWardrobeFolderAddChoice(target, content));
     content.querySelector('.iig-wardrobe-folder-rename')?.addEventListener('click', () => renameWardrobeFolder(target));
     content.querySelector('.iig-wardrobe-folder-delete')?.addEventListener('click', () => deleteWardrobeFolder(target));
     bindWardrobeCardSizeControl(content);

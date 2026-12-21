@@ -1,35 +1,61 @@
-# Harupics MixMedia Bridge
+# Установка Harupics MixMedia Bridge
 
-This is a SillyTavern **server plugin** used by the Harupics UI extension to call MixMedia from the SillyTavern server instead of the browser. It avoids cross-origin browser upload failures.
+Мост нужен для работы генерации MixMedia с референсами в Harupics. Он устанавливается отдельно на каждый экземпляр SillyTavern. Расширение Harupics само по себе серверный мост не устанавливает.
 
-## Install on the VPS
+## Перед началом
+1. Обновите Harupics из ветки fusion-2.0-combined.
+2. Убедитесь, что SillyTavern запускается без ошибок.
+3. Подготовьте личный API-ключ MixMedia. Не отправляйте его друзьям и не вставляйте в установщик: ключ вводится в настройках Harupics отдельно у каждого пользователя.
 
-The plugin is intentionally separate from the UI extension: SillyTavern loads server plugins from its root `plugins/` directory, not from `public/scripts/extensions/`.
+Серверные плагины выполняются с правами процесса SillyTavern. Устанавливайте плагин, только если доверяете репозиторию. Исходный код: https://github.com/diox3xin/haruspics-naistera/blob/fusion-2.0-combined/server-plugin/harupics-mixmedia/index.js
 
-For the default user VPS layout (`/root/SillyTavern`), run the installer from the VPS shell:
+## Windows (SillyTavern на компьютере)
+1. Полностью закройте SillyTavern.
+2. Откройте страницу установщика: https://github.com/diox3xin/haruspics-naistera/blob/fusion-2.0-combined/server-plugin/install-windows.ps1
+3. Нажмите Raw и сохраните файл как install-windows.ps1, например в Downloads.
+4. Откройте PowerShell и перейдите в папку загрузок:
+   
+   ~~~powershell
+   cd "$env:USERPROFILE\Downloads"
+   ~~~
+5. Запустите установщик:
+   
+   ~~~powershell
+   powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+   ~~~
+6. Когда появится запрос, вставьте путь к главной папке SillyTavern. Это папка, внутри которой находятся config.yaml, plugins, public и server.js. Например: C:\SillyTavern.
+7. Дождитесь сообщения ГОТОВО! и снова запустите SillyTavern обычным способом, например через Start.bat.
 
-```bash
+Установщик создаёт резервную копию config.yaml, включает enableServerPlugins: true и скачивает файлы моста. Если путь неверный, он остановится, не меняя настройки.
+
+## Linux / VPS
+Подключитесь к VPS по SSH и выполните:
+
+~~~bash
 bash <(curl -fsSL https://raw.githubusercontent.com/diox3xin/haruspics-naistera/fusion-2.0-combined/server-plugin/install.sh)
-```
+~~~
 
-If SillyTavern is installed elsewhere:
+Установщик ищет SillyTavern в текущей папке, ~/SillyTavern, /root/SillyTavern или /opt/SillyTavern. Если папка находится в другом месте, укажите её явно:
 
-```bash
-ST_DIR=/path/to/SillyTavern bash <(curl -fsSL https://raw.githubusercontent.com/diox3xin/haruspics-naistera/fusion-2.0-combined/server-plugin/install.sh)
-```
+~~~bash
+ST_DIR=/путь/к/SillyTavern bash <(curl -fsSL https://raw.githubusercontent.com/diox3xin/haruspics-naistera/fusion-2.0-combined/server-plugin/install.sh)
+~~~
 
-The installer:
-- installs `plugins/harupics-mixmedia/index.js`;
-- enables `enableServerPlugins: true` in `config.yaml`;
-- restarts the `sillytavern` systemd service.
+Если обнаружена systemd-служба SillyTavern, установщик перезапустит её. Если служба не найдена, он попросит перезапустить SillyTavern вручную.
 
-Server plugins run with server privileges and are not sandboxed. Inspect the plugin source before installing it.
+## После установки
+1. Откройте SillyTavern и Harupics.
+2. В настройках Harupics укажите свой API-ключ MixMedia.
+3. Выберите nano-banana-lite-edit и попробуйте генерацию с референсом.
+4. В журнале сервера при успешной загрузке должно появиться: [Harupics MixMedia] server bridge loaded.
 
-## Routes
+Если расширение пишет, что мост не найден:
+- убедитесь, что Harupics обновлена именно до fusion-2.0-combined;
+- полностью перезапустите SillyTavern;
+- проверьте наличие файла plugins/harupics-mixmedia/index.js;
+- проверьте, что в config.yaml указано enableServerPlugins: true.
 
-- `POST /api/plugins/harupics-mixmedia/upload`
-- `POST /api/plugins/harupics-mixmedia/create-task`
-- `POST /api/plugins/harupics-mixmedia/task-info`
-- `POST /api/plugins/harupics-mixmedia/download-result`
-
-The API key is supplied per request by Harupics and is not written to server logs or plugin files.
+## Важно
+- У каждого друга мост устанавливается на его собственный SillyTavern (компьютер или VPS). Не используйте для этого чужой сервер.
+- API-ключ MixMedia у каждого свой. Не публикуйте ключи в общих чатах и не добавляйте их в файлы расширения.
+- Для удаления остановите SillyTavern, удалите папку plugins/harupics-mixmedia и верните прежнее значение enableServerPlugins в config.yaml, если другие серверные плагины не используют эту настройку.

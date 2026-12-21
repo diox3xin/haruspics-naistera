@@ -6468,6 +6468,17 @@ async function generateImageLiteRouter(prompt, style, refData = {}, options = {}
     const settings = getSettings();
     const model = String(settings.model || '').trim();
     const { imageRefs = [] } = refData || {};
+    // LiteRouter currently exposes Nano Banana 2 Lite as text-to-image only.
+    // Passing input_images makes its router internally select /images/edits,
+    // where the Venice-backed model rejects image-to-image requests.
+    const supportsReferenceImages = !/nano-banana-2-lite/i.test(model);
+    const usableImageRefs = supportsReferenceImages ? imageRefs : [];
+    if (imageRefs.length > 0 && !supportsReferenceImages) {
+        iigLog('WARN', `LiteRouter model ${model} does not support image-to-image; sending a text-only generation request.`);
+        if (typeof toastr !== 'undefined') {
+            toastr.warning('Эта модель LiteRouter не принимает изображения-референсы. Генерация продолжится по текстовому промпту и текстовым описаниям персонажей.', 'Референсы');
+        }
+    }
     const negative = options.negativePrompt == null
         ? (typeof getActiveNegativePrompt === 'function'
             ? getActiveNegativePrompt(settings)
@@ -6477,7 +6488,7 @@ async function generateImageLiteRouter(prompt, style, refData = {}, options = {}
     const body = {
         model,
         prompt: buildOpenAIPrompt(prompt, style, refData, negative, {
-            withImages: imageRefs.length > 0,
+            withImages: usableImageRefs.length > 0,
             foldNegativeIntoPrompt: true,
         }),
         n: 1,
@@ -6495,14 +6506,14 @@ async function generateImageLiteRouter(prompt, style, refData = {}, options = {}
 
     // LiteRouter's image endpoint expects input_images (data URLs), not the legacy
     // OpenAI "image" property. Keep the field absent for genuine text-to-image calls.
-    if (imageRefs.length > 0) {
-        body.input_images = imageRefs.map(ref =>
+    if (usableImageRefs.length > 0) {
+        body.input_images = usableImageRefs.map(ref =>
             `data:${ref.mimeType || 'image/png'};base64,${String(ref.data || '').replace(/^data:[^;]+;base64,/, '')}`
         );
     }
 
     const url = buildOpenAIUrl(settings.endpoint, 'images/generations');
-    iigLog('INFO', `LiteRouter Images Request: model=${model}, refs=${imageRefs.length}, ratio=${body.aspect_ratio || '-'}, size=${body.size || '-'}, prompt=${body.prompt.length} chars`);
+    iigLog('INFO', `LiteRouter Images Request: model=${model}, refs=${usableImageRefs.length}, ratio=${body.aspect_ratio || '-'}, size=${body.size || '-'}, prompt=${body.prompt.length} chars`);
 
     const response = await fetch(url, {
         method: 'POST',

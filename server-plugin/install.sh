@@ -17,9 +17,10 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 mkdir -p "$PLUGIN_DIR"
-curl -fsSL "$PLUGIN_URL" -o "$PLUGIN_DIR/index.js.tmp"
-node --check "$PLUGIN_DIR/index.js.tmp"
-mv "$PLUGIN_DIR/index.js.tmp" "$PLUGIN_DIR/index.js"
+curl -fsSL "$PLUGIN_URL" -o "$PLUGIN_DIR/index.tmp.js"
+curl -fsSL "https://raw.githubusercontent.com/diox3xin/haruspics-naistera/fusion-2.0-combined/server-plugin/harupics-mixmedia/package.json" -o "$PLUGIN_DIR/package.json"
+node --check "$PLUGIN_DIR/index.tmp.js"
+mv "$PLUGIN_DIR/index.tmp.js" "$PLUGIN_DIR/index.js"
 
 python3 - "$CONFIG_FILE" <<'PY'
 import pathlib, re, sys

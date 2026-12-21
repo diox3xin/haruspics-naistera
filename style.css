@@ -5486,3 +5486,127 @@ body.iig-fusion-window-open { overflow: hidden !important; }
     background: rgba(255,255,255,.055);
     color: #b9adc8;
 }
+
+
+/* Folder add-source chooser: independent fixed layer above the wardrobe modal. */
+.iig-wardrobe-folder-add-choice-overlay {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2147483646 !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 18px;
+    background: rgba(8, 6, 13, .78);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+.iig-wardrobe-folder-add-choice-dialog {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(410px, 100%);
+    max-height: calc(100% - 24px);
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 25px 20px 20px;
+    border: 1px solid rgba(182,154,255,.42);
+    border-radius: 19px;
+    background: linear-gradient(150deg, rgba(39,31,53,.99), rgba(21,18,30,.99));
+    color: #f0eafa;
+    box-shadow: 0 24px 80px rgba(0,0,0,.62), inset 0 1px rgba(255,255,255,.05);
+}
+.iig-wardrobe-folder-add-choice-icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 2px;
+    border: 1px solid rgba(182,154,255,.42);
+    border-radius: 14px;
+    background: rgba(182,154,255,.14);
+    color: #c9adff;
+    font-size: 21px;
+}
+.iig-wardrobe-folder-add-choice-dialog h3 {
+    margin: 0;
+    color: #f3edff;
+    font-size: 18px;
+    font-weight: 650;
+    text-align: center;
+}
+.iig-wardrobe-folder-add-choice-dialog > p {
+    margin: 0 0 7px;
+    color: #a99db8;
+    font-size: 12px;
+    text-align: center;
+}
+.iig-wardrobe-folder-add-choice-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: grid;
+    place-items: center;
+    width: 31px;
+    height: 31px;
+    border: 1px solid rgba(182,154,255,.2);
+    border-radius: 9px;
+    background: rgba(255,255,255,.045);
+    color: #cfc3df;
+}
+.iig-wardrobe-folder-add-choice-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 13px;
+    border: 1px solid rgba(182,154,255,.22);
+    border-radius: 12px;
+    background: rgba(255,255,255,.035);
+    color: #eee7fa;
+    text-align: left;
+}
+.iig-wardrobe-folder-add-choice-option:active,
+.iig-wardrobe-folder-add-choice-option:hover {
+    border-color: rgba(182,154,255,.58);
+    background: rgba(182,154,255,.12);
+}
+.iig-wardrobe-folder-add-choice-option > i:first-child {
+    flex: 0 0 25px;
+    color: #bda0ff;
+    font-size: 20px;
+    text-align: center;
+}
+.iig-wardrobe-folder-add-choice-option > span {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.iig-wardrobe-folder-add-choice-option strong { color: #f3edff; font-size: 13px; }
+.iig-wardrobe-folder-add-choice-option small { color: #a99db8; font-size: 11px; line-height: 1.35; }
+.iig-wardrobe-folder-add-choice-option > i:last-child { flex: 0 0 auto; color: #9889aa; font-size: 12px; }
+
+@media (max-width: 600px) {
+    .iig-wardrobe-folder-add-choice-overlay {
+        align-items: center !important;
+        justify-content: center !important;
+        padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)) !important;
+        min-height: 100vh;
+        min-height: 100dvh;
+    }
+    .iig-wardrobe-folder-add-choice-dialog {
+        width: 100%;
+        max-width: 420px;
+        max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);
+        padding: 23px 16px 16px;
+        border-radius: 17px;
+    }
+    .iig-wardrobe-folder-add-choice-option { min-height: 66px; }
+}

@@ -6458,6 +6458,147 @@ async function generateImagePlusVibeMedia(prompt, style, refData = {}, options =
     });
 }
 
+
+/**
+ * MixMedia task API adapter.
+ * References are uploaded first, then supplied as HTTPS image_urls to the edit model.
+ */
+async function generateImageMixMedia(prompt, style, refData = {}, options = {}) {
+    const settings = getSettings();
+    const endpoint = String(settings.endpoint || 'https://mixmedia.tech').trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+    const apiBase = `${endpoint}/api/v1`;
+    const apiKey = String(settings.apiKey || '').trim();
+    const model = String(settings.model || 'nano-banana-2-lite-edit').trim();
+    if (!apiKey) throw new Error('MixMedia: не указан API-ключ');
+    if (!model) throw new Error('MixMedia: не указана модель');
+
+    const headers = { Authorization: `Bearer ${apiKey}` };
+    const imageRefs = Array.isArray(refData?.imageRefs) ? refData.imageRefs.slice(0, 10) : [];
+    const imageUrls = [];
+
+    for (let index = 0; index < imageRefs.length; index++) {
+        if (options.signal?.aborted) throw new DOMException('Отменено пользователем', 'AbortError');
+        const ref = imageRefs[index];
+        const raw = String(ref?.data || '').replace(/^data:[^;]+;base64,/, '');
+        if (!raw) continue;
+        const mime = /^image\/(?:jpeg|png|webp)$/i.test(ref.mimeType || '') ? ref.mimeType : 'image/jpeg';
+        let bytes;
+        try {
+            const binary = atob(raw);
+            bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        } catch {
+            iigLog('WARN', `MixMedia: пропущен нечитаемый референс #${index + 1}`);
+            continue;
+        }
+        const form = new FormData();
+        const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+        form.append('file', new Blob([bytes], { type: mime }), `harupics-ref-${index + 1}.${ext}`);
+        const uploadResponse = await fetch(`${apiBase}/files/upload`, {
+            method: 'POST',
+            headers,
+            body: form,
+            signal: options.signal,
+        });
+        const uploadText = await uploadResponse.text();
+        let uploaded;
+        try { uploaded = uploadText ? JSON.parse(uploadText) : {}; }
+        catch { throw new Error(`MixMedia: некорректный ответ загрузки референса (${uploadResponse.status})`); }
+        if (!uploadResponse.ok || uploaded.code !== 200 || !uploaded.data?.url) {
+            throw new Error(`MixMedia upload Error (${uploadResponse.status}): ${uploaded.msg || uploaded.message || uploadText}`);
+        }
+        imageUrls.push(uploaded.data.url);
+    }
+
+    if (imageRefs.length && !imageUrls.length) {
+        throw new Error('MixMedia: не удалось загрузить ни одного референса');
+    }
+
+    const negative = options.negativePrompt == null
+        ? (typeof getActiveNegativePrompt === 'function'
+            ? getActiveNegativePrompt(settings)
+            : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
+        : String(options.negativePrompt || '').trim();
+    const fullPrompt = buildOpenAIPrompt(prompt, style, refData, negative, {
+        withImages: imageUrls.length > 0,
+        foldNegativeIntoPrompt: true,
+    });
+    const input = { prompt: fullPrompt };
+    if (imageUrls.length) input.image_urls = imageUrls;
+    const ratio = String(options.aspectRatio || '').trim();
+    if (ratio && ratio !== 'auto' && ratio !== RANDOM_ASPECT_RATIO) input.aspect_ratio = ratio;
+    const requestedSize = String(options.imageSize || settings.imageSize || '1K').toUpperCase();
+    input.resolution = requestedSize.includes('2K') ? '2K' : '1K';
+    input.output_format = 'png';
+
+    iigLog('INFO', `MixMedia createTask: model=${model}, refs=${imageUrls.length}, ratio=${input.aspect_ratio || 'auto'}, resolution=${input.resolution}`);
+    const createResponse = await fetch(`${apiBase}/jobs/createTask`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, input }),
+        signal: options.signal,
+    });
+    const createText = await createResponse.text();
+    let created;
+    try { created = createText ? JSON.parse(createText) : {}; }
+    catch { throw new Error(`MixMedia: некорректный ответ createTask (${createResponse.status})`); }
+    if (!createResponse.ok || created.code !== 200 || !created.data?.taskId) {
+        throw new Error(`MixMedia createTask Error (${createResponse.status}): ${created.msg || created.message || createText}`);
+    }
+
+    const taskId = created.data.taskId;
+    const deadline = Date.now() + Math.max(90000, Math.min(600000, (settings.requestTimeout || 120) * 1000));
+    let taskInfo = null;
+    while (Date.now() < deadline) {
+        if (options.signal?.aborted) throw new DOMException('Отменено пользователем', 'AbortError');
+        await new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, 4000);
+            options.signal?.addEventListener('abort', () => {
+                clearTimeout(timer);
+                reject(new DOMException('Отменено пользователем', 'AbortError'));
+            }, { once: true });
+        });
+        const pollResponse = await fetch(`${apiBase}/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, {
+            method: 'GET',
+            headers,
+            signal: options.signal,
+        });
+        const pollText = await pollResponse.text();
+        try { taskInfo = pollText ? JSON.parse(pollText) : {}; }
+        catch { throw new Error('MixMedia: некорректный JSON при проверке статуса задачи'); }
+        if (!pollResponse.ok || taskInfo.code !== 200 || !taskInfo.data) {
+            throw new Error(`MixMedia status Error (${pollResponse.status}): ${taskInfo.msg || pollText}`);
+        }
+        const state = String(taskInfo.data.state || '').toLowerCase();
+        if (state === 'success') break;
+        if (state === 'fail' || state === 'failed' || state === 'error') {
+            throw new Error(`MixMedia: ${taskInfo.data.failMsg || taskInfo.data.failCode || 'генерация завершилась ошибкой'}`);
+        }
+        options.onStatusUpdate?.('MixMedia: генерация изображения...');
+    }
+
+    if (String(taskInfo?.data?.state || '').toLowerCase() !== 'success') {
+        throw new Error('MixMedia: превышено время ожидания генерации');
+    }
+    let resultData = taskInfo.data.resultJson;
+    if (typeof resultData === 'string') {
+        try { resultData = JSON.parse(resultData); }
+        catch { throw new Error('MixMedia: не удалось прочитать resultJson'); }
+    }
+    const resultUrl = resultData?.resultUrls?.[0] || resultData?.resultUrl;
+    if (!resultUrl) throw new Error('MixMedia: задача завершилась без ссылки на изображение');
+
+    const imageResponse = await fetch(resultUrl, { signal: options.signal });
+    if (!imageResponse.ok) throw new Error(`MixMedia: не удалось скачать изображение (${imageResponse.status})`);
+    const blob = await imageResponse.blob();
+    return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('MixMedia: не удалось прочитать готовое изображение'));
+        reader.readAsDataURL(blob);
+    });
+}
+
 /**
  * LiteRouter exposes image models through its media endpoint, not the chat router.
  * Its image adapter accepts reference images as input_images data URLs; the legacy
@@ -7463,6 +7604,9 @@ async function generateImageWithRetry(prompt, style, onStatusUpdate, options = {
             const genOptions = { ...options, signal: timeoutController.signal };
 
             const isRouterApi = isRouterEndpoint(settings.endpoint);
+            if (settings.apiType === 'mixmedia') {
+                return await generateImageMixMedia(prompt, style, refData, genOptions);
+            }
             const isPlusVibeImageExt = /plusvibeapi\.ru$/i.test((() => {
                 try { return new URL(settings.endpoint).hostname; } catch { return ''; }
             })()) && /gemini-3\.1-flash-lite-image-ext/i.test(String(settings.model || ''));
@@ -11616,6 +11760,7 @@ function createSettingsUI(replaceTarget = null) {
                                 <select id="iig_api_type" class="flex1">
                                     <option value="openai" ${settings.apiType === 'openai' ? 'selected' : ''}>OpenAI Images API (/v1/images)</option>
                                     <option value="openai-chat" ${settings.apiType === 'openai-chat' ? 'selected' : ''}>OpenAI Chat/Router (/v1/chat/completions)</option>
+                                    <option value="mixmedia" ${settings.apiType === 'mixmedia' ? 'selected' : ''}>MixMedia (Nano Banana с референсами)</option>
                                     <option value="gemini" ${settings.apiType === 'gemini' ? 'selected' : ''}>Gemini (nano-banana)</option>
                                     <option value="naistera" ${settings.apiType === 'naistera' ? 'selected' : ''}>Naistera (включая NovelAI)</option>
                                     <option value="novelai" ${settings.apiType === 'novelai' ? 'selected' : ''}>NovelAI официальный (через SillyTavern)</option>
@@ -12462,11 +12607,17 @@ function bindSettingsEvents() {
     document.getElementById('iig_api_type')?.addEventListener('change', (e) => {
         settings.apiType = e.target.value;
         settings.endpoint = normalizeEndpointForProviderSwitch(e.target.value, settings.endpoint);
+        if (e.target.value === 'mixmedia') {
+            if (!settings.endpoint || /api\\.openai\\.com|literouter\\.com/i.test(settings.endpoint)) settings.endpoint = 'https://mixmedia.tech';
+            if (!settings.model || /nano-banana-2-lite$/i.test(settings.model)) settings.model = 'nano-banana-2-lite-edit';
+            const manualModel = document.getElementById('iig_manual_model');
+            if (manualModel) manualModel.value = settings.model;
+        }
         saveSettings();
         const endpointInput = document.getElementById('iig_endpoint');
         if (endpointInput) {
             endpointInput.value = settings.endpoint || '';
-            endpointInput.placeholder = e.target.value === 'naistera' ? 'https://naistera.org' : 'https://api.openai.com';
+            endpointInput.placeholder = e.target.value === 'naistera' ? 'https://naistera.org' : e.target.value === 'mixmedia' ? 'https://mixmedia.tech' : 'https://api.openai.com';
         }
         updateProviderVisibility(e.target.value);
     });

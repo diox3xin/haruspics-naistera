@@ -6577,6 +6577,64 @@ async function mixMediaBridgeRequest(route, payload, options = {}) {
     return result.data;
 }
 
+/**
+ * MixMedia accepts at most 5000 characters in input.prompt.
+ * Keep the actual scene prompt intact; compact optional metadata first.
+ */
+function buildMixMediaPromptWithinLimit(prompt, style, refData, negative, withImages) {
+    const LIMIT = 5000;
+    const clip = (value, max) => {
+        const text = String(value || '').trim();
+        if (text.length <= max) return text;
+        return text.slice(0, Math.max(0, max - 1)).trimEnd() + '…';
+    };
+    const build = (currentStyle, currentRefs, currentNegative) => buildOpenAIPrompt(
+        prompt,
+        currentStyle,
+        currentRefs,
+        currentNegative,
+        { withImages, foldNegativeIntoPrompt: true },
+    );
+
+    let compactRefs = {
+        ...(refData || {}),
+        imageRefs: [...(refData?.imageRefs || [])],
+        textOnlyClothing: [...(refData?.textOnlyClothing || [])],
+        textDirectives: [...(refData?.textDirectives || [])],
+    };
+    let compactStyle = style;
+    let compactNegative = negative;
+    let result = build(compactStyle, compactRefs, compactNegative);
+    if (result.length <= LIMIT) return result;
+
+    // Negative prompts are optional and are the first thing to omit.
+    compactNegative = '';
+    result = build(compactStyle, compactRefs, compactNegative);
+    if (result.length <= LIMIT) return result;
+
+    // Keep reference identity and type, but shorten verbose descriptive add-ons.
+    compactRefs.imageRefs = compactRefs.imageRefs.map(ref => ({
+        ...ref,
+        description: clip(ref.description, 240),
+    }));
+    compactRefs.textOnlyClothing = compactRefs.textOnlyClothing.map(item => ({
+        ...item,
+        description: clip(item.description, 350),
+    }));
+    compactRefs.textDirectives = compactRefs.textDirectives.map(item => clip(item, 600));
+    compactStyle = clip(compactStyle, 250);
+    result = build(compactStyle, compactRefs, compactNegative);
+    if (result.length <= LIMIT) {
+        iigLog('WARN', 'MixMedia: prompt metadata was compacted to fit the 5000-character limit');
+        return result;
+    }
+
+    const sceneLength = String(prompt || '').length;
+    throw new Error(
+        `MixMedia: промпт всё ещё длиннее лимита 5000 символов после сокращения дополнительных описаний (${result.length}). Сам текст сцены занимает ${sceneLength} символов. Сократите текст сцены или часть инструкций персонажей.`
+    );
+}
+
 async function generateImageMixMedia(prompt, style, refData = {}, options = {}) {
     const settings = getSettings();
     const apiKey = String(settings.apiKey || '').trim();
@@ -6615,10 +6673,13 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
             : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
         : String(options.negativePrompt || '').trim();
     const promptRefData = imageRefs.length !== (refData?.imageRefs || []).length ? { ...refData, imageRefs } : refData;
-    const fullPrompt = buildOpenAIPrompt(prompt, style, promptRefData, negative, {
-        withImages: imageUrls.length > 0,
-        foldNegativeIntoPrompt: true,
-    });
+    const fullPrompt = buildMixMediaPromptWithinLimit(
+        prompt,
+        style,
+        promptRefData,
+        negative,
+        imageUrls.length > 0,
+    );
 
     const input = { prompt: fullPrompt };
     if (imageUrls.length) input.image_urls = imageUrls;

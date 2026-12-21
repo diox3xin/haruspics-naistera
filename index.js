@@ -6468,7 +6468,7 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
     const endpoint = String(settings.endpoint || 'https://mixmedia.tech').trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
     const apiBase = `${endpoint}/api/v1`;
     const apiKey = String(settings.apiKey || '').trim();
-    const model = String(settings.model || 'nano-banana-2-lite-edit').trim();
+    const model = String(settings.model || 'nano-banana-lite-edit').trim();
     if (!apiKey) throw new Error('MixMedia: не указан API-ключ');
     if (!model) throw new Error('MixMedia: не указана модель');
 
@@ -6519,7 +6519,7 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
             ? getActiveNegativePrompt(settings)
             : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
         : String(options.negativePrompt || '').trim();
-    const promptRefData = imageRefs.length > 10 ? { ...refData, imageRefs } : refData;
+    const promptRefData = imageRefs.length !== (refData?.imageRefs || []).length ? { ...refData, imageRefs } : refData;
     const fullPrompt = buildOpenAIPrompt(prompt, style, promptRefData, negative, {
         withImages: imageUrls.length > 0,
         foldNegativeIntoPrompt: true,
@@ -12609,8 +12609,8 @@ function bindSettingsEvents() {
         settings.apiType = e.target.value;
         settings.endpoint = normalizeEndpointForProviderSwitch(e.target.value, settings.endpoint);
         if (e.target.value === 'mixmedia') {
-            if (!settings.endpoint || /api\\.openai\\.com|literouter\\.com/i.test(settings.endpoint)) settings.endpoint = 'https://mixmedia.tech';
-            if (!settings.model || /nano-banana-2-lite$/i.test(settings.model)) settings.model = 'nano-banana-2-lite-edit';
+            if (!settings.endpoint || /api\.openai\.com|literouter\.com/i.test(settings.endpoint)) settings.endpoint = 'https://mixmedia.tech';
+            if (!settings.model || /nano-banana-2-lite(?:-edit)?$/i.test(settings.model)) settings.model = 'nano-banana-lite-edit';
             const manualModel = document.getElementById('iig_manual_model');
             if (manualModel) manualModel.value = settings.model;
         }

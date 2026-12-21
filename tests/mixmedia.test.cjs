@@ -87,6 +87,7 @@ test('MixMedia uploads references and passes their HTTPS URLs to Nano Banana Lit
 test('MixMedia text-only generation does not upload or send image_urls', async () => {
     reset();
     await context.generateImageMixMedia('a cat', '', { imageRefs: [] }, {});
+    assert.equal(mode.model, 'nano-banana-lite');
     assert.equal(calls.some(call => call.url.endsWith('/files/upload')), false);
     assert.equal(mode.input.image_urls, undefined);
 });

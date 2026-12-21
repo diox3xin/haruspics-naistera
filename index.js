@@ -11770,7 +11770,7 @@ function createSettingsUI(replaceTarget = null) {
 
                             <div class="flex-row ${['novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}" id="iig_endpoint_row">
                                 <label>Эндпоинт</label>
-                                <input type="text" id="iig_endpoint" class="text_pole flex1" value="${escapeHtml(settings.endpoint || '')}" placeholder="${settings.apiType === 'naistera' ? 'https://naistera.org' : 'https://api.openai.com'}">
+                                <input type="text" id="iig_endpoint" class="text_pole flex1" value="${escapeHtml(settings.endpoint || '')}" placeholder="${settings.apiType === 'naistera' ? 'https://naistera.org' : settings.apiType === 'mixmedia' ? 'https://mixmedia.tech' : 'https://api.openai.com'}">
                             </div>
 
                             <div class="flex-row ${['novelai', 'novelai-direct'].includes(settings.apiType) ? 'hidden' : ''}" id="iig_api_key_row">

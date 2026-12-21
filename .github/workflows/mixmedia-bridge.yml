@@ -1,0 +1,28 @@
+name: MixMedia bridge tests
+
+on:
+  pull_request:
+    paths:
+      - 'index.js'
+      - 'server-plugin/**'
+      - 'tests/mixmedia*.cjs'
+      - '.github/workflows/mixmedia-bridge.yml'
+  push:
+    branches:
+      - fusion-2.0-combined
+    paths:
+      - 'index.js'
+      - 'server-plugin/**'
+      - 'tests/mixmedia*.cjs'
+      - '.github/workflows/mixmedia-bridge.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run MixMedia adapter and bridge tests
+        run: node --test tests/mixmedia.test.cjs tests/mixmedia-bridge.test.cjs

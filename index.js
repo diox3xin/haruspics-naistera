@@ -6463,14 +6463,41 @@ async function generateImagePlusVibeMedia(prompt, style, refData = {}, options =
  * MixMedia task API adapter.
  * References are uploaded first, then supplied as HTTPS image_urls to the edit model.
  */
+async function mixMediaBridgeRequest(route, payload, options = {}) {
+    let response;
+    try {
+        response = await fetch(`/api/plugins/harupics-mixmedia/${route}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: options.signal,
+        });
+    } catch (error) {
+        throw new Error(`MixMedia bridge connection failed (${error.message}). Проверьте, установлен ли серверный модуль Harupics MixMedia Bridge и включены ли Server Plugins в SillyTavern.`);
+    }
+
+    const responseText = await response.text();
+    let result;
+    try { result = responseText ? JSON.parse(responseText) : {}; }
+    catch {
+        if (response.status === 404 || /text\/html/i.test(response.headers.get('content-type') || '')) {
+            throw new Error('Серверный модуль Harupics MixMedia Bridge не найден. Его нужно установить в папку plugins SillyTavern и включить Server Plugins.');
+        }
+        throw new Error(`MixMedia bridge вернул некорректный ответ (HTTP ${response.status})`);
+    }
+
+    if (!response.ok || result.code !== 200 || !result.data) {
+        const message = result.msg || result.error || `HTTP ${response.status}`;
+        throw new Error(`MixMedia bridge [${route}] (${response.status}): ${message}`);
+    }
+    return result.data;
+}
+
 async function generateImageMixMedia(prompt, style, refData = {}, options = {}) {
     const settings = getSettings();
-    const endpoint = String(settings.endpoint || 'https://mixmedia.tech').trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
-    const apiBase = `${endpoint}/api/v1`;
     const apiKey = String(settings.apiKey || '').trim();
     if (!apiKey) throw new Error('MixMedia: не указан API-ключ');
 
-    const headers = { Authorization: `Bearer ${apiKey}` };
     const imageRefs = Array.isArray(refData?.imageRefs) ? refData.imageRefs.slice(0, 10) : [];
     const imageUrls = [];
 
@@ -6478,42 +6505,26 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
         if (options.signal?.aborted) throw new DOMException('Отменено пользователем', 'AbortError');
         const ref = imageRefs[index];
         const raw = String(ref?.data || '').replace(/^data:[^;]+;base64,/, '');
-        if (!raw) continue;
-        const mime = /^image\/(?:jpeg|png|webp)$/i.test(ref.mimeType || '') ? ref.mimeType : 'image/jpeg';
-        let bytes;
-        try {
-            const binary = atob(raw);
-            bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        } catch {
-            iigLog('WARN', `MixMedia: пропущен нечитаемый референс #${index + 1}`);
+        if (!raw) {
+            iigLog('WARN', `MixMedia: пропущен пустой референс #${index + 1}`);
             continue;
         }
-        const form = new FormData();
-        const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
-        form.append('file', new Blob([bytes], { type: mime }), `harupics-ref-${index + 1}.${ext}`);
-        const uploadResponse = await fetch(`${apiBase}/files/upload`, {
-            method: 'POST',
-            headers,
-            body: form,
-            signal: options.signal,
-        });
-        const uploadText = await uploadResponse.text();
-        let uploaded;
-        try { uploaded = uploadText ? JSON.parse(uploadText) : {}; }
-        catch { throw new Error(`MixMedia: некорректный ответ загрузки референса (${uploadResponse.status})`); }
-        if (!uploadResponse.ok || uploaded.code !== 200 || !uploaded.data?.url) {
-            throw new Error(`MixMedia upload Error (${uploadResponse.status}): ${uploaded.msg || uploaded.message || uploadText}`);
-        }
-        imageUrls.push(uploaded.data.url);
+        const mime = /^image\/(?:jpeg|png|webp)$/i.test(ref.mimeType || '') ? ref.mimeType : 'image/jpeg';
+        iigLog('INFO', `MixMedia bridge: uploading reference ${index + 1}/${imageRefs.length} (${ref.name || ref.label || 'image'})`);
+        const uploaded = await mixMediaBridgeRequest('upload', {
+            apiKey,
+            base64: raw,
+            mimeType: mime,
+        }, options);
+        if (!uploaded.url) throw new Error('MixMedia: сервер не вернул ссылку на загруженный референс');
+        imageUrls.push(uploaded.url);
     }
 
     if (imageRefs.length && !imageUrls.length) {
         throw new Error('MixMedia: не удалось загрузить ни одного референса');
     }
-    // MixMedia has separate IDs for text-to-image and image-to-image.
-    const model = imageUrls.length ? 'nano-banana-lite-edit' : 'nano-banana-lite';
 
+    const model = imageUrls.length ? 'nano-banana-lite-edit' : 'nano-banana-lite';
     const negative = options.negativePrompt == null
         ? (typeof getActiveNegativePrompt === 'function'
             ? getActiveNegativePrompt(settings)
@@ -6524,6 +6535,7 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
         withImages: imageUrls.length > 0,
         foldNegativeIntoPrompt: true,
     });
+
     const input = { prompt: fullPrompt };
     if (imageUrls.length) input.image_urls = imageUrls;
     const ratio = String(options.aspectRatio || '').trim();
@@ -6532,22 +6544,11 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
     input.resolution = requestedSize.includes('2K') ? '2K' : '1K';
     input.output_format = 'png';
 
-    iigLog('INFO', `MixMedia createTask: model=${model}, refs=${imageUrls.length}, ratio=${input.aspect_ratio || 'auto'}, resolution=${input.resolution}`);
-    const createResponse = await fetch(`${apiBase}/jobs/createTask`, {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, input }),
-        signal: options.signal,
-    });
-    const createText = await createResponse.text();
-    let created;
-    try { created = createText ? JSON.parse(createText) : {}; }
-    catch { throw new Error(`MixMedia: некорректный ответ createTask (${createResponse.status})`); }
-    if (!createResponse.ok || created.code !== 200 || !created.data?.taskId) {
-        throw new Error(`MixMedia createTask Error (${createResponse.status}): ${created.msg || created.message || createText}`);
-    }
+    iigLog('INFO', `MixMedia bridge: createTask model=${model}, refs=${imageUrls.length}, ratio=${input.aspect_ratio || 'auto'}, resolution=${input.resolution}`);
+    const created = await mixMediaBridgeRequest('create-task', { apiKey, model, input }, options);
+    const taskId = created.taskId || created.task_id;
+    if (!taskId) throw new Error('MixMedia: createTask не вернул taskId');
 
-    const taskId = created.data.taskId;
     const deadline = Date.now() + Math.max(90000, Math.min(600000, (settings.requestTimeout || 120) * 1000));
     let taskInfo = null;
     while (Date.now() < deadline) {
@@ -6559,29 +6560,19 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
                 reject(new DOMException('Отменено пользователем', 'AbortError'));
             }, { once: true });
         });
-        const pollResponse = await fetch(`${apiBase}/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, {
-            method: 'GET',
-            headers,
-            signal: options.signal,
-        });
-        const pollText = await pollResponse.text();
-        try { taskInfo = pollText ? JSON.parse(pollText) : {}; }
-        catch { throw new Error('MixMedia: некорректный JSON при проверке статуса задачи'); }
-        if (!pollResponse.ok || taskInfo.code !== 200 || !taskInfo.data) {
-            throw new Error(`MixMedia status Error (${pollResponse.status}): ${taskInfo.msg || pollText}`);
-        }
-        const state = String(taskInfo.data.state || '').toLowerCase();
+        taskInfo = await mixMediaBridgeRequest('task-info', { apiKey, taskId }, options);
+        const state = String(taskInfo.state || '').toLowerCase();
         if (state === 'success') break;
         if (state === 'fail' || state === 'failed' || state === 'error') {
-            throw new Error(`MixMedia: ${taskInfo.data.failMsg || taskInfo.data.failCode || 'генерация завершилась ошибкой'}`);
+            throw new Error(`MixMedia: ${taskInfo.failMsg || taskInfo.failCode || 'генерация завершилась ошибкой'}`);
         }
         options.onStatusUpdate?.('MixMedia: генерация изображения...');
     }
 
-    if (String(taskInfo?.data?.state || '').toLowerCase() !== 'success') {
+    if (String(taskInfo?.state || '').toLowerCase() !== 'success') {
         throw new Error('MixMedia: превышено время ожидания генерации');
     }
-    let resultData = taskInfo.data.resultJson;
+    let resultData = taskInfo.resultJson;
     if (typeof resultData === 'string') {
         try { resultData = JSON.parse(resultData); }
         catch { throw new Error('MixMedia: не удалось прочитать resultJson'); }
@@ -6589,15 +6580,9 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
     const resultUrl = resultData?.resultUrls?.[0] || resultData?.resultUrl;
     if (!resultUrl) throw new Error('MixMedia: задача завершилась без ссылки на изображение');
 
-    const imageResponse = await fetch(resultUrl, { signal: options.signal });
-    if (!imageResponse.ok) throw new Error(`MixMedia: не удалось скачать изображение (${imageResponse.status})`);
-    const blob = await imageResponse.blob();
-    return await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('MixMedia: не удалось прочитать готовое изображение'));
-        reader.readAsDataURL(blob);
-    });
+    const downloaded = await mixMediaBridgeRequest('download-result', { url: resultUrl }, options);
+    if (!downloaded.dataUrl) throw new Error('MixMedia: сервер не вернул готовое изображение');
+    return downloaded.dataUrl;
 }
 
 /**

@@ -736,6 +736,15 @@ function isRouterEndpoint(endpoint) {
     return lower.includes('closerouter') || lower.includes('openrouter') || lower.includes('rout.my');
 }
 
+function isLiteRouterEndpoint(endpoint) {
+    try {
+        const hostname = new URL(String(endpoint || '').trim()).hostname.toLowerCase();
+        return hostname === 'literouter.com' || hostname.endsWith('.literouter.com');
+    } catch (_) {
+        return /literouter[.]com/i.test(String(endpoint || '').trim());
+    }
+}
+
 function normalizeApiKey(apiKey) {
     return String(apiKey ?? '')
         .trim()
@@ -6449,6 +6458,71 @@ async function generateImagePlusVibeMedia(prompt, style, refData = {}, options =
     });
 }
 
+/**
+ * LiteRouter exposes image models through its media endpoint, not the chat router.
+ * Its image adapter accepts reference images as input_images data URLs; the legacy
+ * OpenAI-compatible "image" property is not recognized and produces an
+ * "An image is required" error even when Harupics has collected references.
+ */
+async function generateImageLiteRouter(prompt, style, refData = {}, options = {}) {
+    const settings = getSettings();
+    const model = String(settings.model || '').trim();
+    const { imageRefs = [] } = refData || {};
+    const negative = options.negativePrompt == null
+        ? (typeof getActiveNegativePrompt === 'function'
+            ? getActiveNegativePrompt(settings)
+            : String(settings.negativeGalleryItems?.find(item => item.id === settings.activeNegativeId)?.prompt || '').trim())
+        : String(options.negativePrompt || '').trim();
+
+    const body = {
+        model,
+        prompt: buildOpenAIPrompt(prompt, style, refData, negative, {
+            withImages: imageRefs.length > 0,
+            foldNegativeIntoPrompt: true,
+        }),
+        n: 1,
+    };
+
+    // LiteRouter documents size OR aspect_ratio as model-dependent layout controls.
+    // Prefer the exact ratio when Harupics supplies one; otherwise keep the configured size.
+    const aspectRatio = String(options.aspectRatio || '').trim();
+    if (aspectRatio && aspectRatio !== 'auto' && aspectRatio !== RANDOM_ASPECT_RATIO) {
+        body.aspect_ratio = aspectRatio;
+    } else {
+        const size = resolveOpenAISize(model, '', settings.size);
+        if (size && size !== 'auto' && size !== RANDOM_ASPECT_RATIO) body.size = size;
+    }
+
+    // LiteRouter's image endpoint expects input_images (data URLs), not the legacy
+    // OpenAI "image" property. Keep the field absent for genuine text-to-image calls.
+    if (imageRefs.length > 0) {
+        body.input_images = imageRefs.map(ref =>
+            `data:${ref.mimeType || 'image/png'};base64,${String(ref.data || '').replace(/^data:[^;]+;base64,/, '')}`
+        );
+    }
+
+    const url = buildOpenAIUrl(settings.endpoint, 'images/generations');
+    iigLog('INFO', `LiteRouter Images Request: model=${model}, refs=${imageRefs.length}, ratio=${body.aspect_ratio || '-'}, size=${body.size || '-'}, prompt=${body.prompt.length} chars`);
+
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: buildAuthHeaders(settings.apiKey, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+        signal: options.signal,
+    });
+
+    if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        const safeErr = msg => (typeof redactSecrets === 'function' ? redactSecrets(msg) : msg);
+        throw new Error(safeErr(`LiteRouter API Error (${response.status}): ${text}`));
+    }
+
+    const result = await response.json();
+    const extracted = extractOpenAIImageResult(result);
+    if (!extracted) throw new Error('LiteRouter: в ответе нет данных изображения');
+    return extracted;
+}
+
 async function generateImageOpenAI(prompt, style, refData, options = {}) {
     const settings = getSettings();
     const model = String(settings.model || '').trim();
@@ -7383,6 +7457,11 @@ async function generateImageWithRetry(prompt, style, onStatusUpdate, options = {
             })()) && /gemini-3\.1-flash-lite-image-ext/i.test(String(settings.model || ''));
             if (isPlusVibeImageExt) {
                 return await generateImagePlusVibeMedia(prompt, style, refData, genOptions);
+            }
+            // LiteRouter's image models use the media /images/generations API for every
+            // supported image model, independently of the chat/Gemini API selector.
+            if (isLiteRouterEndpoint(settings.endpoint) && ['openai', 'openai-chat', 'gemini'].includes(settings.apiType)) {
+                return await generateImageLiteRouter(prompt, style, refData, genOptions);
             }
             const useGeminiApi = settings.apiType === 'gemini' && !isRouterApi;
             if (settings.apiType === 'naistera') {

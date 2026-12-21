@@ -6468,7 +6468,7 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
     const endpoint = String(settings.endpoint || 'https://mixmedia.tech').trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
     const apiBase = `${endpoint}/api/v1`;
     const apiKey = String(settings.apiKey || '').trim();
-    const model = String(settings.model || 'nano-banana-lite-edit').trim();
+    const configuredModel = String(settings.model || 'nano-banana-lite-edit').trim();
     if (!apiKey) throw new Error('MixMedia: не указан API-ключ');
     if (!model) throw new Error('MixMedia: не указана модель');
 
@@ -6513,6 +6513,8 @@ async function generateImageMixMedia(prompt, style, refData = {}, options = {}) 
     if (imageRefs.length && !imageUrls.length) {
         throw new Error('MixMedia: не удалось загрузить ни одного референса');
     }
+    // MixMedia has separate IDs for text-to-image and image-to-image.
+    const model = imageUrls.length ? 'nano-banana-lite-edit' : 'nano-banana-lite';
 
     const negative = options.negativePrompt == null
         ? (typeof getActiveNegativePrompt === 'function'
@@ -12610,7 +12612,7 @@ function bindSettingsEvents() {
         settings.endpoint = normalizeEndpointForProviderSwitch(e.target.value, settings.endpoint);
         if (e.target.value === 'mixmedia') {
             if (!settings.endpoint || /api\.openai\.com|literouter\.com/i.test(settings.endpoint)) settings.endpoint = 'https://mixmedia.tech';
-            if (!settings.model || /nano-banana-2-lite(?:-edit)?$/i.test(settings.model)) settings.model = 'nano-banana-lite-edit';
+            settings.model = 'nano-banana-lite-edit';
             const manualModel = document.getElementById('iig_manual_model');
             if (manualModel) manualModel.value = settings.model;
         }

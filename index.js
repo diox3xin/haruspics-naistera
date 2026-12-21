@@ -741,7 +741,7 @@ function isLiteRouterEndpoint(endpoint) {
         const hostname = new URL(String(endpoint || '').trim()).hostname.toLowerCase();
         return hostname === 'literouter.com' || hostname.endsWith('.literouter.com');
     } catch (_) {
-        return /(?:^|\\/\\/)(?:[a-z0-9-]+\\.)*literouter\\.com(?:[:/]|$)/i.test(String(endpoint || '').trim());
+        return /literouter[.]com/i.test(String(endpoint || '').trim());
     }
 }
 

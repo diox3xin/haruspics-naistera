@@ -77,8 +77,8 @@ test('MixMedia uploads references and passes their HTTPS URLs to Nano Banana Lit
     assert.equal(calls[0].url, 'https://mixmedia.tech/api/v1/files/upload');
     assert.equal(calls[0].headers.Authorization, 'Bearer mm_test_key');
     assert.equal(calls[1].url, 'https://mixmedia.tech/api/v1/jobs/createTask');
-    assert.equal(mode.model, 'nano-banana-2-lite-edit');
-    assert.deepEqual(mode.input.image_urls, ['https://mixmedia.tech/files/ref.png']);
+    assert.equal(mode.model, 'nano-banana-lite-edit');
+    assert.deepEqual(Array.from(mode.input.image_urls), ['https://mixmedia.tech/files/ref.png']);
     assert.equal(mode.input.aspect_ratio, '3:2');
     assert.equal(mode.input.resolution, '2K');
     assert.equal(calls[2].url, 'https://mixmedia.tech/api/v1/jobs/recordInfo?taskId=task-123');

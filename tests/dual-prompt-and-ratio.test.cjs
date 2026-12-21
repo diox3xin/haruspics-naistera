@@ -71,3 +71,19 @@ test('dual-slot settings UI, parallel auto-generation, and instant MESSAGE_RECEI
     assert.match(source, /iig-prompt-slot-2/);
     assert.match(source, /setTimeout\(\(\) => \{\s*if \(pendingAutoPrompts\.delete\(id\)\) maybeAutoGeneratePrompt\(id\);\s*\}, 0\);/);
 });
+
+test('nameLeadsTagIndex matches character names even after spatial prefixes without commas', () => {
+    const ctx = vm.createContext({
+        decodeNumericEntities: s => String(s || ''),
+        nameRegexps: (names, leading) => names.map(name => new RegExp((leading ? '^' : '\\b') + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i')),
+    });
+    vm.runInContext([
+        grab('nameLeadsTagIndex'),
+        'globalThis.lead = nameLeadsTagIndex;',
+    ].join('\n'), ctx);
+
+    assert.equal(ctx.lead(['Alice'], '1girl right side Alice sitting up, cream blouse'), 0);
+    assert.equal(ctx.lead(['Bob'], '1boy left side Bob leaning back, linen shirt'), 0);
+    assert.equal(ctx.lead(['Alice'], 'girl, foreground left Alice smiling'), 1);
+    assert.equal(ctx.lead(['Bob'], 'girl, left side, looking at Bob'), -1);
+});

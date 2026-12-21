@@ -5250,7 +5250,7 @@ function namesAppearInPrompt(names, prompt) {
 function nameLeadsTagIndex(names, prompt) {
     const tags = decodeNumericEntities(prompt).split(',');
     const regexps = nameRegexps(names, true);
-    const subjectPrefixRe = /^(?:(?:\d+\+?|multiple\s+)?(?:boy|boys|girl|girls|other|others|person|people|solo)\b(?:\s+|:\s*))/i;
+    const subjectPrefixRe = /^(?:(?:(?:\d+\+?|multiple\s+)?(?:boy|boys|girl|girls|other|others|person|people|solo)|(?:on\s+the\s+|in\s+the\s+)?(?:(?:top|upper|bottom|lower)\s+)?(?:left|right)(?:\s+side)?|(?:in\s+the\s+)?(?:center|centre|middle|foreground|midground|background))\b[\s:]+)+/i;
     return tags.findIndex(tag => {
         const clean = String(tag || '').trim();
         const stripped = clean.replace(subjectPrefixRe, '');

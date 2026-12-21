@@ -196,6 +196,8 @@ const defaultSettings = Object.freeze({
     // ===== Image prompt generation =====
     promptInstructionItems: [],
     activePromptInstructionId: 'builtin-image',
+    dualPromptEnabled: false,
+    secondPromptInstructionId: '',
     promptGenSource: 'tavern', // 'tavern' | 'tavern-profile' | 'custom'
     promptGenProfileId: '',
     promptGenEndpoint: '',
@@ -1633,7 +1635,7 @@ function getFixedAppearances(text = '', settings = getSettings()) {
     return list;
 }
 
-function getPromptGenerationContext(message, instruction, settings = getSettings()) {
+function getPromptGenerationContext(message, instruction, settings = getSettings(), options = {}) {
     const context = SillyTavern.getContext();
     const character = context.characters?.[context.characterId];
     const chat = context.chat || [];
@@ -1661,6 +1663,9 @@ function getPromptGenerationContext(message, instruction, settings = getSettings
     const knownBlock = knownNames.length
         ? `<known_characters>\n${knownNames.join(', ')}\n</known_characters>\nUse these exact character/NPC names in the prompt when they appear in the scene so their visual references and saved outfits attach properly; do not rename them or invent conflicting clothes/accessories.`
         : '';
+    const slotNote = options?.slotIndex === 2
+        ? 'This is a second simultaneous visual slot for the same reply. Choose a distinct composition, framing, or narrative moment from the primary slot so both images complement each other without repeating the exact same shot.'
+        : '';
     return [
         `Character: ${character?.name || 'Unknown'}`,
         `User: ${getExtensionPersona(settings).name}`,
@@ -1670,6 +1675,7 @@ function getPromptGenerationContext(message, instruction, settings = getSettings
         fixedBlock,
         knownBlock,
         targetHint,
+        slotNote,
         'Do not continue the roleplay. Write ONLY the image-generation prompt for <message_to_illustrate> now.',
     ].filter(Boolean).join('\n\n');
 }
@@ -1874,12 +1880,18 @@ function resetManualPromptGenTemperature(modelId, settings = getSettings()) {
     return resolved;
 }
 
-async function generateImagePromptForMessage(messageId, signal, onChunk = null) {
+async function generateImagePromptForMessage(messageId, signal, onChunk = null, options = {}) {
     const context = SillyTavern.getContext();
     const message = context.chat?.[messageId];
     if (!message) throw new Error('Сообщение не найдено');
     const settings = getSettings();
-    const instruction = getActivePromptInstruction();
+    const slotIndex = options?.slotIndex === 2 ? 2 : 1;
+    const blockKey = getPromptBlockKey(slotIndex);
+    const instruction = options?.instructionId
+        ? getPromptInstructionById(options.instructionId, settings)
+        : slotIndex === 2 && settings.secondPromptInstructionId
+            ? getPromptInstructionById(settings.secondPromptInstructionId, settings)
+            : getActivePromptInstruction();
     const source = settings.promptGenSource || 'tavern';
     const effectiveModel = getEffectivePromptGenModel(settings, context);
     const resolvedTemp = resolvePromptGenTemperature(effectiveModel, settings);
@@ -1888,7 +1900,7 @@ async function generateImagePromptForMessage(messageId, signal, onChunk = null) 
     const selectedModel = String(settings.promptGenModel || '').trim();
     const messages = [
         { role: 'system', content: PROMPT_GEN_SYSTEM },
-        { role: 'user', content: getPromptGenerationContext(message, instruction, settings) },
+        { role: 'user', content: getPromptGenerationContext(message, instruction, settings, { slotIndex }) },
     ];
 
     let answer = '';
@@ -1994,10 +2006,13 @@ async function generateImagePromptForMessage(messageId, signal, onChunk = null) 
     if (cleaned.fromTag) iigLog('INFO', 'Prompt model answered with an image tag — took the prompt from it');
 
     if (!message.extra || typeof message.extra !== 'object') message.extra = {};
-    message.extra.iig_prompt_block = {
-        ...(message.extra.iig_prompt_block || {}),
+    const prevRatio = getPreviousSlotAspectRatio(messageId, slotIndex);
+    const aspectRatio = pickInstructionAspectRatio(instruction, settings, prevRatio);
+    message.extra[blockKey] = {
+        ...(message.extra[blockKey] || {}),
         instructionId: instruction.id,
         sourceHash: promptSourceHash(message.mes),
+        aspectRatio,
         prompt,
         tagStyle: cleaned.style || '',
         style: buildEffectiveStyle(cleaned.style),
@@ -2005,23 +2020,43 @@ async function generateImagePromptForMessage(messageId, signal, onChunk = null) 
         updatedAt: Date.now(),
     };
     await context.saveChat();
-    return message.extra.iig_prompt_block;
+    return message.extra[blockKey];
 }
 
-async function generateImageFromPromptBlock(messageId, panel, signal) {
+async function generateImageFromPromptBlock(messageId, panel, signal, options = {}) {
     const context = SillyTavern.getContext();
     const message = context.chat?.[messageId];
-    const state = message?.extra?.iig_prompt_block;
+    const slotIndex = options?.slotIndex === 2 ? 2 : 1;
+    const blockKey = getPromptBlockKey(slotIndex);
+    const state = message?.extra?.[blockKey];
     if (!message || !state?.prompt) throw new Error('Сначала сгенерируйте или введите промпт');
-    const status = panel?.querySelector('.iig-prompt-status');
+    const status = panel?.querySelector(slotIndex === 2 ? '.iig-prompt-status-2' : '.iig-prompt-status');
+    const settings = getSettings();
+    const instruction = getPromptInstructionById(
+        state.instructionId || (slotIndex === 2 ? settings.secondPromptInstructionId : settings.activePromptInstructionId),
+        settings,
+    );
+    let requestedRatio = String(state.aspectRatio || '').trim();
+    if (!requestedRatio) {
+        const picked = pickInstructionAspectRatio(instruction, settings, getPreviousSlotAspectRatio(messageId, slotIndex));
+        if (picked) {
+            requestedRatio = picked;
+            state.aspectRatio = picked;
+        }
+    }
     const effectiveStyle = buildEffectiveStyle(state.tagStyle || '');
     const effectiveNegative = getActiveNegativePrompt();
     state.style = effectiveStyle;
     state.negativePrompt = effectiveNegative;
     const refs = await collectReferenceImages(state.prompt).catch(() => ({ imageRefs: [], textOnlyClothing: [], warnings: [] }));
+    const retryOptions = { negativePrompt: effectiveNegative, refData: refs, signal };
+    if (requestedRatio) {
+        retryOptions.aspectRatio = requestedRatio;
+        retryOptions.keepAspectRatio = true;
+    }
     const dataUrl = await generateImageWithRetry(state.prompt, effectiveStyle, text => {
         if (status) status.textContent = text;
-    }, { negativePrompt: effectiveNegative, refData: refs, signal });
+    }, retryOptions);
     if (status) status.textContent = 'Сохранение...';
     state.imagePath = await saveImageToFile(dataUrl);
     state.updatedAt = Date.now();
@@ -2345,6 +2380,46 @@ function getEffectiveNegativePrompt(tagNegativePrompt = '') {
     return String(tagNegativePrompt || '').trim() || getActiveNegativePrompt();
 }
 
+const INSTRUCTION_ASPECT_RATIO_MODES = Object.freeze(['inherit', 'random', '2:3', '3:2', '1:1', '9:16', '16:9']);
+const RANDOM_INSTRUCTION_ASPECT_RATIOS = Object.freeze(['2:3', '3:2', '1:1', '9:16', '16:9']);
+
+function normalizeInstructionAspectRatioMode(mode) {
+    const value = String(mode || '').trim();
+    return INSTRUCTION_ASPECT_RATIO_MODES.includes(value) ? value : 'inherit';
+}
+
+function pickInstructionAspectRatio(instruction, settings = null, previousRatio = '') {
+    const mode = normalizeInstructionAspectRatioMode(instruction?.aspectRatioMode);
+    if (mode === 'inherit') return '';
+    if (mode !== 'random') return mode;
+    const pool = RANDOM_INSTRUCTION_ASPECT_RATIOS.filter(r => r !== previousRatio);
+    const list = pool.length ? pool : RANDOM_INSTRUCTION_ASPECT_RATIOS;
+    return list[Math.floor(Math.random() * list.length)];
+}
+
+function getPromptBlockKey(slotIndex = 1) {
+    return slotIndex === 2 ? 'iig_prompt_block_2' : 'iig_prompt_block';
+}
+
+function getPromptSlotControllerKey(messageId, slotIndex = 1) {
+    return slotIndex === 2 ? `${messageId}:2` : messageId;
+}
+
+function getPreviousSlotAspectRatio(messageId, slotIndex = 1) {
+    const chat = typeof SillyTavern !== 'undefined' ? (SillyTavern.getContext?.()?.chat || []) : [];
+    const blockKey = getPromptBlockKey(slotIndex);
+    for (let i = Number(messageId) - 1; i >= 0; i--) {
+        const ratio = String(chat[i]?.extra?.[blockKey]?.aspectRatio || '').trim();
+        if (ratio) return ratio;
+    }
+    return '';
+}
+
+function getPromptInstructionById(instructionId, settings = getSettings()) {
+    const items = getPromptInstructions(settings);
+    return items.find(item => item.id === instructionId) || items[0] || BUILTIN_PROMPT_INSTRUCTIONS[0];
+}
+
 const BUILTIN_PROMPT_INSTRUCTIONS = Object.freeze([
     {
         id: 'builtin-image',
@@ -2368,6 +2443,8 @@ function ensurePromptInstructionDefaults(item) {
     if (!Object.hasOwn(item, 'name')) item.name = 'Image prompt instruction';
     if (!Object.hasOwn(item, 'kind')) item.kind = 'custom';
     if (!Object.hasOwn(item, 'prompt')) item.prompt = '';
+    if (!Object.hasOwn(item, 'aspectRatioMode')) item.aspectRatioMode = 'inherit';
+    else item.aspectRatioMode = normalizeInstructionAspectRatioMode(item.aspectRatioMode);
     if (!Object.hasOwn(item, 'builtin')) item.builtin = false;
     if (!Object.hasOwn(item, 'createdAt')) item.createdAt = Date.now();
 }
@@ -2386,12 +2463,13 @@ function getActivePromptInstruction() {
         || BUILTIN_PROMPT_INSTRUCTIONS[0];
 }
 
-function addPromptInstruction(name, promptText, kind = 'custom') {
+function addPromptInstruction(name, promptText, kind = 'custom', aspectRatioMode = 'inherit') {
     const settings = getSettings();
     const item = {
         id: `instruction_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         name: String(name || 'Моя инструкция').trim() || 'Моя инструкция',
         kind: kind === 'comic' ? 'comic' : 'custom',
+        aspectRatioMode: normalizeInstructionAspectRatioMode(aspectRatioMode),
         prompt: String(promptText || '').trim(),
         builtin: false,
         createdAt: Date.now(),
@@ -2413,6 +2491,7 @@ function updatePromptInstruction(itemId, patch = {}) {
         const override = {
             ...builtin,
             ...patch,
+            ...(Object.hasOwn(patch, 'aspectRatioMode') ? { aspectRatioMode: normalizeInstructionAspectRatioMode(patch.aspectRatioMode) } : {}),
             id: builtin.id,
             builtin: true,
             overridden: true,
@@ -2425,6 +2504,7 @@ function updatePromptInstruction(itemId, patch = {}) {
     if (Object.hasOwn(patch, 'name')) item.name = String(patch.name || item.name).trim() || item.name;
     if (Object.hasOwn(patch, 'prompt')) item.prompt = String(patch.prompt || '').trim();
     if (Object.hasOwn(patch, 'kind')) item.kind = patch.kind === 'comic' ? 'comic' : 'custom';
+    if (Object.hasOwn(patch, 'aspectRatioMode')) item.aspectRatioMode = normalizeInstructionAspectRatioMode(patch.aspectRatioMode);
     saveSettings();
     return item;
 }
@@ -2433,6 +2513,7 @@ function removePromptInstruction(itemId) {
     const settings = getSettings();
     settings.promptInstructionItems = settings.promptInstructionItems.filter(item => item.id !== itemId);
     if (settings.activePromptInstructionId === itemId) settings.activePromptInstructionId = 'builtin-image';
+    if (settings.secondPromptInstructionId === itemId) settings.secondPromptInstructionId = '';
     saveSettings();
 }
 
@@ -8670,45 +8751,85 @@ function setPromptPanelExpanded(panel, messageId, expanded) {
     if (details) details.textContent = expanded ? 'Свернуть' : 'Подробнее';
 }
 
+function updatePromptSlot2Chrome(panel, messageId, { status = '', error = false } = {}) {
+    const slot = panel?.querySelector('.iig-prompt-slot-2');
+    if (!slot) return;
+    const message = SillyTavern.getContext().chat?.[messageId];
+    const state = message?.extra?.iig_prompt_block_2 || {};
+    const prompt = String(state.prompt || '');
+    const key = getPromptSlotControllerKey(messageId, 2);
+    const writing = activePromptAbortControllers.has(key);
+    const drawing = activeAbortControllers.has(key);
+    slot.classList.toggle('is-busy', writing || drawing);
+    slot.classList.toggle('has-error', Boolean(error));
+    const [chipText, chipState] = writing ? ['пишу промпт', 'busy'] : drawing ? ['рисую', 'busy'] : error ? ['ошибка', 'error'] : prompt ? ['готов', 'ready'] : ['пусто', 'empty'];
+    slot.querySelectorAll('.iig-prompt-chip-2').forEach(chip => {
+        chip.textContent = chipText;
+        chip.dataset.state = chipState;
+        chip.title = error ? status : '';
+    });
+    const statusLine = slot.querySelector('.iig-prompt-status-2');
+    if (statusLine && status) statusLine.textContent = status;
+    const badge = slot.querySelector('.iig-pp-busy-badge-2');
+    if (badge) badge.textContent = writing ? 'Пишу промпт…' : drawing ? 'Рисую…' : '';
+    slot.querySelectorAll('.iig-prompt-cancel-2').forEach(cancel => { cancel.hidden = !(writing || drawing); });
+    slot.querySelectorAll('.iig-prompt-generate-2').forEach(generate => { generate.hidden = writing; });
+    slot.querySelectorAll('.iig-image-from-prompt-2').forEach(button => button.classList.toggle('disabled', drawing));
+    const ratioBadge = slot.querySelector('.iig-pp-ratio-badge-2');
+    if (ratioBadge && state.aspectRatio) {
+        ratioBadge.textContent = state.aspectRatio;
+        ratioBadge.hidden = false;
+    }
+}
+
 /** Writes the image prompt for a reply; used by the «Промпт» button and by «Авто». */
-async function runPromptGeneration(messageId, { auto = false } = {}) {
-    if (activePromptAbortControllers.has(messageId)) return false;
+async function runPromptGeneration(messageId, { auto = false, slotIndex = 1 } = {}) {
+    const slot = slotIndex === 2 ? 2 : 1;
+    const ctrlKey = getPromptSlotControllerKey(messageId, slot);
+    const updateChrome = (panel, opts) => slot === 2
+        ? updatePromptSlot2Chrome(panel, messageId, opts)
+        : updatePromptPanelChrome(panel, messageId, opts);
+    if (activePromptAbortControllers.has(ctrlKey)) return false;
     const controller = new AbortController();
-    activePromptAbortControllers.set(messageId, controller);
+    activePromptAbortControllers.set(ctrlKey, controller);
     const startPanel = getPromptPanel(messageId);
-    updatePromptPanelChrome(startPanel, messageId, { status: 'Пишу промпт…' });
-    const startPreview = startPanel?.querySelector('.iig-pp-preview');
-    if (startPreview) { startPreview.textContent = 'Пишу промпт…'; startPreview.classList.add('is-placeholder'); }
+    updateChrome(startPanel, { status: 'Пишу промпт…' });
+    if (slot === 1) {
+        const startPreview = startPanel?.querySelector('.iig-pp-preview');
+        if (startPreview) { startPreview.textContent = 'Пишу промпт…'; startPreview.classList.add('is-placeholder'); }
+    }
     const onChunk = getSettings().promptGenStream
         ? text => {
             const panel = getPromptPanel(messageId);
             if (!panel) return;
-            const textarea = panel.querySelector('.iig-prompt-value');
+            const textarea = panel.querySelector(slot === 2 ? '.iig-prompt-value-2' : '.iig-prompt-value');
             if (textarea) { textarea.value = text; textarea.scrollTop = textarea.scrollHeight; }
-            const preview = panel.querySelector('.iig-pp-preview');
-            if (preview) { preview.textContent = promptPreviewText(text, true); preview.classList.remove('is-placeholder'); }
+            if (slot === 1) {
+                const preview = panel.querySelector('.iig-pp-preview');
+                if (preview) { preview.textContent = promptPreviewText(text, true); preview.classList.remove('is-placeholder'); }
+            }
         }
         : null;
     try {
-        await generateImagePromptForMessage(messageId, controller.signal, onChunk);
-        activePromptAbortControllers.delete(messageId);
+        await generateImagePromptForMessage(messageId, controller.signal, onChunk, { slotIndex: slot });
+        activePromptAbortControllers.delete(ctrlKey);
         const panel = getPromptPanel(messageId);
         if (panel) renderPromptPanel(panel, messageId);
-        if (!auto) toastr.success('Промпт картинки готов');
+        if (!auto) toastr.success(slot === 2 ? 'Промпт (слот 2) готов' : 'Промпт картинки готов');
         return true;
     } catch (error) {
-        activePromptAbortControllers.delete(messageId);
+        activePromptAbortControllers.delete(ctrlKey);
         const aborted = error?.name === 'AbortError';
         const panel = getPromptPanel(messageId);
         if (panel) {
             renderPromptPanel(panel, messageId);
-            updatePromptPanelChrome(panel, messageId, aborted ? { status: 'Остановлено' } : { status: error.message, error: true });
+            updateChrome(panel, aborted ? { status: 'Остановлено' } : { status: error.message, error: true });
         }
         if (aborted) toastr.info('Генерация промпта остановлена');
         else if (!auto) toastr.error(`Промпт: ${error.message}`);
         return false;
     } finally {
-        activePromptAbortControllers.delete(messageId);
+        activePromptAbortControllers.delete(ctrlKey);
     }
 }
 
@@ -8736,33 +8857,45 @@ function maybeAutoGeneratePrompt(messageId) {
     if (!settings.promptAutoGenerate || !usesPromptPanel(settings)) return;
     const message = SillyTavern.getContext().chat?.[messageId];
     if (!message || message.is_user || message.is_system || !String(message.mes || '').trim()) return;
-    if (message.extra?.iig_prompt_block?.sourceHash === promptSourceHash(message.mes)) return;
-    // Prompt first, then the picture right away — no extra button press.
-    runPromptGeneration(messageId, { auto: true }).then(ok => { if (ok) runImageFromPrompt(messageId, { auto: true }); });
+    const hash = promptSourceHash(message.mes);
+    const jobs = [];
+    if (message.extra?.iig_prompt_block?.sourceHash !== hash) {
+        jobs.push(runPromptGeneration(messageId, { auto: true }).then(ok => { if (ok) return runImageFromPrompt(messageId, { auto: true }); }));
+    }
+    if (settings.dualPromptEnabled && settings.secondPromptInstructionId && message.extra?.iig_prompt_block_2?.sourceHash !== hash) {
+        jobs.push(runPromptGeneration(messageId, { auto: true, slotIndex: 2 }).then(ok => { if (ok) return runImageFromPrompt(messageId, { auto: true, slotIndex: 2 }); }));
+    }
+    if (jobs.length) return Promise.allSettled(jobs);
 }
 
-async function runImageFromPrompt(messageId, { auto = false } = {}) {
-    if (activeAbortControllers.has(messageId) || activePromptAbortControllers.has(messageId)) return;
-    const hasPrompt = () => Boolean(String(SillyTavern.getContext().chat?.[messageId]?.extra?.iig_prompt_block?.prompt || '').trim());
+async function runImageFromPrompt(messageId, { auto = false, slotIndex = 1 } = {}) {
+    const slot = slotIndex === 2 ? 2 : 1;
+    const blockKey = getPromptBlockKey(slot);
+    const ctrlKey = getPromptSlotControllerKey(messageId, slot);
+    const updateChrome = (panel, opts) => slot === 2
+        ? updatePromptSlot2Chrome(panel, messageId, opts)
+        : updatePromptPanelChrome(panel, messageId, opts);
+    if (activeAbortControllers.has(ctrlKey) || activePromptAbortControllers.has(ctrlKey)) return;
+    const hasPrompt = () => Boolean(String(SillyTavern.getContext().chat?.[messageId]?.extra?.[blockKey]?.prompt || '').trim());
     // No prompt yet: write it first, then draw.
-    if (!hasPrompt() && !(await runPromptGeneration(messageId, { auto: true }))) return;
+    if (!hasPrompt() && !(await runPromptGeneration(messageId, { auto: true, slotIndex: slot }))) return;
     if (!hasPrompt()) return;
     const controller = new AbortController();
-    activeAbortControllers.set(messageId, controller);
-    updatePromptPanelChrome(getPromptPanel(messageId), messageId, { status: 'Рисую…' });
+    activeAbortControllers.set(ctrlKey, controller);
+    updateChrome(getPromptPanel(messageId), { status: 'Рисую…' });
     try {
-        await generateImageFromPromptBlock(messageId, getPromptPanel(messageId), controller.signal);
-        activeAbortControllers.delete(messageId);
+        await generateImageFromPromptBlock(messageId, getPromptPanel(messageId), controller.signal, { slotIndex: slot });
+        activeAbortControllers.delete(ctrlKey);
         const panel = getPromptPanel(messageId);
         if (panel) renderPromptPanel(panel, messageId);
-        if (!auto) toastr.success('Картинка по промпту готова');
+        if (!auto) toastr.success(slot === 2 ? 'Картинка (слот 2) готова' : 'Картинка по промпту готова');
     } catch (error) {
-        activeAbortControllers.delete(messageId);
+        activeAbortControllers.delete(ctrlKey);
         const aborted = error?.name === 'AbortError';
-        updatePromptPanelChrome(getPromptPanel(messageId), messageId, aborted ? { status: 'Остановлено' } : { status: error.message, error: true });
+        updateChrome(getPromptPanel(messageId), aborted ? { status: 'Остановлено' } : { status: error.message, error: true });
         if (!aborted && !auto) toastr.error(`Картинка: ${error.message}`);
     } finally {
-        activeAbortControllers.delete(messageId);
+        activeAbortControllers.delete(ctrlKey);
     }
 }
 
@@ -8795,6 +8928,40 @@ function renderPromptPanel(panel, messageId) {
     const showFormat = !NOVELAI_API_TYPES.includes(settings.apiType);
     const safeImagePath = isSafeImageSrc(state.imagePath) ? state.imagePath : '';
     const image = safeImagePath ? escapeHtml(safeImagePath) : '';
+
+    const state2 = message.extra?.iig_prompt_block_2 || {};
+    const showSlot2 = Boolean(settings.dualPromptEnabled || message.extra?.iig_prompt_block_2);
+    const instruction2 = getPromptInstructionById(state2.instructionId || settings.secondPromptInstructionId || settings.activePromptInstructionId, settings);
+    const safeImagePath2 = isSafeImageSrc(state2.imagePath) ? state2.imagePath : '';
+    const image2 = safeImagePath2 ? escapeHtml(safeImagePath2) : '';
+    const ratioLabel1 = state.aspectRatio || (instruction.aspectRatioMode && instruction.aspectRatioMode !== 'inherit' ? (instruction.aspectRatioMode === 'random' ? 'rand' : instruction.aspectRatioMode) : '');
+    const ratioLabel2 = state2.aspectRatio || (instruction2.aspectRatioMode && instruction2.aspectRatioMode !== 'inherit' ? (instruction2.aspectRatioMode === 'random' ? 'rand' : instruction2.aspectRatioMode) : '');
+    const slot2Html = showSlot2 ? `
+        <div class="iig-prompt-slot-2${image2 ? ' has-image' : ''}">
+            ${image2 ? `<figure class="iig-pp-figure">
+                <button type="button" class="iig-pp-image-open-2" title="Открыть на весь экран"><img class="iig-prompt-result-image" src="${image2}" alt="${escapeHtml(state2.prompt || 'Картинка (слот 2)')}"></button>
+                <span class="iig-pp-busy-badge iig-pp-busy-badge-2" aria-live="polite"></span>
+                <figcaption class="iig-pp-figure-actions">
+                    <button type="button" class="iig-pp-image-btn iig-pp-image-download-2" title="Скачать картинку" aria-label="Скачать"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
+                    <button type="button" class="iig-pp-image-btn iig-image-from-prompt-2" title="Перерисовать слот 2" aria-label="Перерисовать"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+                    <button type="button" class="iig-pp-image-btn iig-prompt-cancel-2" hidden title="Остановить" aria-label="Остановить"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
+                    <button type="button" class="iig-pp-image-btn iig-pp-image-full-2" title="Открыть на весь экран" aria-label="На весь экран"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+                </figcaption>
+            </figure>` : ''}
+            <div class="iig-prompt-slot-2-head">
+                <span class="iig-pp-title"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Слот 2: ${escapeHtml(instruction2.name)} <span class="iig-pp-ratio-badge iig-pp-ratio-badge-2"${ratioLabel2 ? '' : ' hidden'}>${escapeHtml(ratioLabel2)}</span> <span class="iig-pp-chip iig-prompt-chip-2"></span></span>
+                <span class="iig-pp-main-actions">
+                    <button type="button" class="menu_button iig-pp-btn iig-prompt-generate-2" title="Написать промпт (слот 2)"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>Промпт</span></button>
+                    <button type="button" class="menu_button iig-pp-btn iig-prompt-cancel-2" hidden title="Остановить слот 2"><i class="fa-solid fa-stop" aria-hidden="true"></i><span>Стоп</span></button>
+                    <button type="button" class="menu_button iig-pp-btn iig-image-from-prompt-2" title="Нарисовать картинку (слот 2)"><i class="fa-solid fa-image" aria-hidden="true"></i><span>${image2 ? 'Перерисовать' : 'Картинка'}</span></button>
+                </span>
+            </div>
+            <details class="iig-prompt-slot-2-body"${expanded ? ' open' : ''}>
+                <summary>Промпт (слот 2)</summary>
+                <textarea class="text_pole iig-prompt-value-2" rows="4" placeholder="Промпт второго слота..."></textarea>
+                <div class="iig-pp-status iig-prompt-status-2" role="status"></div>
+            </details>
+        </div>` : '';
 
     panel.classList.add('iig-pp');
     panel.classList.toggle('has-image', Boolean(image));
@@ -8835,7 +9002,7 @@ function renderPromptPanel(panel, messageId) {
         </div>
         <div class="iig-pp-body iig-prompt-panel-body ${expanded ? '' : 'iig-collapsed-hidden'}">
             <div class="iig-pp-toolbar iig-prompt-panel-controls">
-                <span class="iig-pp-instruction iig-prompt-selection" title="Инструкция для модели промпта — выбирается в настройках"><i class="fa-solid fa-scroll" aria-hidden="true"></i> ${escapeHtml(instruction.name)}</span>
+                <span class="iig-pp-instruction iig-prompt-selection" title="Инструкция для модели промпта — выбирается в настройках"><i class="fa-solid fa-scroll" aria-hidden="true"></i> ${escapeHtml(instruction.name)}${ratioLabel1 ? ` <span class="iig-pp-ratio-badge">${escapeHtml(ratioLabel1)}</span>` : ''}</span>
                 <span class="iig-pp-main-actions">
                     <button type="button" class="menu_button iig-pp-pill iig-pp-primary iig-prompt-generate" title="Написать промпт по этому ответу"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Промпт</button>
                     <button type="button" class="menu_button iig-pp-pill iig-pp-primary iig-prompt-cancel" hidden title="Остановить"><i class="fa-solid fa-stop" aria-hidden="true"></i> Стоп</button>
@@ -8858,10 +9025,12 @@ function renderPromptPanel(panel, messageId) {
                 </dl>
             </details>
         </div>
-        <div class="iig-pp-progress" aria-hidden="true"></div>`;
+        <div class="iig-pp-progress" aria-hidden="true"></div>
+        ${slot2Html}`;
 
     setPromptPanelExpanded(panel, messageId, expanded);
     updatePromptPanelChrome(panel, messageId);
+    if (showSlot2) updatePromptSlot2Chrome(panel, messageId);
 
     const openViewer = () => openImageViewer(safeImagePath, state.prompt);
     panel.querySelector('.iig-pp-image-open')?.addEventListener('click', openViewer);
@@ -8928,6 +9097,36 @@ function renderPromptPanel(panel, messageId) {
         syncToggle('.iig-gemini-format-toggle', settings.geminiRandomFormat, 'iig-format-on');
         toastr.info(settings.geminiRandomFormat ? 'Случайный формат включён' : 'Формат из тега / настроек');
     });
+
+    if (showSlot2) {
+        const slot2CtrlKey = getPromptSlotControllerKey(messageId, 2);
+        const openViewer2 = () => openImageViewer(safeImagePath2, state2.prompt);
+        panel.querySelector('.iig-pp-image-open-2')?.addEventListener('click', openViewer2);
+        panel.querySelector('.iig-pp-image-full-2')?.addEventListener('click', openViewer2);
+        panel.querySelector('.iig-pp-image-download-2')?.addEventListener('click', () => downloadGeneratedImage(safeImagePath2));
+        const textarea2 = panel.querySelector('.iig-prompt-value-2');
+        if (textarea2) {
+            textarea2.value = activePromptAbortControllers.has(slot2CtrlKey) ? textarea2.value : (state2.prompt || '');
+            textarea2.addEventListener('change', async () => {
+                if (!message.extra || typeof message.extra !== 'object') message.extra = {};
+                message.extra.iig_prompt_block_2 = {
+                    ...(message.extra.iig_prompt_block_2 || {}),
+                    prompt: textarea2.value.trim(),
+                    style: buildEffectiveStyle(message.extra?.iig_prompt_block_2?.tagStyle || ''),
+                    negativePrompt: getActiveNegativePrompt(),
+                    updatedAt: Date.now(),
+                };
+                updatePromptSlot2Chrome(panel, messageId);
+                await context.saveChat();
+            });
+        }
+        panel.querySelectorAll('.iig-prompt-cancel-2').forEach(button => button.addEventListener('click', () => {
+            activePromptAbortControllers.get(slot2CtrlKey)?.abort();
+            activeAbortControllers.get(slot2CtrlKey)?.abort();
+        }));
+        panel.querySelectorAll('.iig-prompt-generate-2').forEach(button => button.addEventListener('click', () => runPromptGeneration(messageId, { slotIndex: 2 })));
+        panel.querySelectorAll('.iig-image-from-prompt-2').forEach(button => button.addEventListener('click', () => runImageFromPrompt(messageId, { slotIndex: 2 })));
+    }
 }
 
 function addPromptPanelsToExistingMessages() {
@@ -10627,18 +10826,30 @@ function renderNegativeGallery() {
 function renderPromptInstructionEditor() {
     const settings = getSettings();
     const select = document.getElementById('iig_prompt_instruction_select');
+    const ratioSelect = document.getElementById('iig_prompt_instruction_ratio_mode');
+    const dualCheck = document.getElementById('iig_dual_prompt_enabled');
+    const secondRow = document.getElementById('iig_second_prompt_row');
+    const secondSelect = document.getElementById('iig_second_prompt_instruction_select');
     const name = document.getElementById('iig_prompt_instruction_name');
     const promptText = document.getElementById('iig_prompt_instruction_text');
     const remove = document.getElementById('iig_prompt_instruction_delete');
     const restore = document.getElementById('iig_prompt_instruction_restore');
     if (!select || !promptText) return;
     const items = getPromptInstructions(settings);
-    select.innerHTML = items.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');
+    const optionsHtml = items.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');
+    select.innerHTML = optionsHtml;
     select.value = settings.activePromptInstructionId;
+    if (secondSelect) {
+        secondSelect.innerHTML = `<option value="">-- Не выбран --</option>${optionsHtml}`;
+        secondSelect.value = settings.secondPromptInstructionId || '';
+    }
+    if (dualCheck) dualCheck.checked = Boolean(settings.dualPromptEnabled);
+    if (secondRow) secondRow.classList.toggle('hidden', !settings.dualPromptEnabled);
     const item = items.find(candidate => candidate.id === settings.activePromptInstructionId) || items[0];
     if (!item) return;
     settings.activePromptInstructionId = item.id;
     if (name) name.value = item.name;
+    if (ratioSelect) ratioSelect.value = normalizeInstructionAspectRatioMode(item.aspectRatioMode);
     promptText.value = item.prompt;
     if (remove) remove.disabled = item.builtin;
     if (restore) restore.style.display = item.builtin ? '' : 'none';
@@ -10651,6 +10862,7 @@ function savePromptInstructionEditor() {
     const item = updatePromptInstruction(id, {
         name: document.getElementById('iig_prompt_instruction_name')?.value,
         prompt: document.getElementById('iig_prompt_instruction_text')?.value,
+        aspectRatioMode: document.getElementById('iig_prompt_instruction_ratio_mode')?.value,
     });
     settings.activePromptInstructionId = id;
     saveSettings();
@@ -12014,9 +12226,15 @@ function createSettingsUI(replaceTarget = null) {
                             </div>
                             <div class="flex-row"><label>Модель</label><select id="iig_prompt_gen_model" class="flex1"><option value="">-- Модель подключения SillyTavern --</option>${settings.promptGenModel ? `<option value="${escapeHtml(settings.promptGenModel)}" selected>${escapeHtml(settings.promptGenModel)}</option>` : ''}</select><button type="button" class="menu_button" id="iig_refresh_prompt_gen_models" title="Загрузить список моделей"><i class="fa-solid fa-arrows-rotate"></i></button></div>
                             <div class="flex-row"><label>Инструкция</label><select id="iig_prompt_instruction_select" class="flex1"></select></div>
+                            <div class="flex-row"><label>Формат (инструкция)</label><select id="iig_prompt_instruction_ratio_mode" class="flex1"><option value="inherit">По настройкам провайдера</option><option value="random">Случайный</option><option value="2:3">2:3 (вертикальный)</option><option value="3:2">3:2 (горизонтальный)</option><option value="1:1">1:1 (квадрат)</option><option value="9:16">9:16 (высокий)</option><option value="16:9">16:9 (широкий)</option></select></div>
                             <div class="flex-row"><label>Название</label><input type="text" id="iig_prompt_instruction_name" class="text_pole flex1"></div>
                             <textarea id="iig_prompt_instruction_text" class="text_pole" rows="7" placeholder="Инструкция для текстовой модели..."></textarea>
                             <div class="iig-prompt-instruction-actions"><button type="button" class="menu_button" id="iig_prompt_instruction_save"><i class="fa-solid fa-floppy-disk"></i> Сохранить</button><button type="button" class="menu_button" id="iig_prompt_instruction_new"><i class="fa-solid fa-plus"></i> Создать свою</button><button type="button" class="menu_button" id="iig_prompt_instruction_restore"><i class="fa-solid fa-rotate-left"></i> Восстановить</button><button type="button" class="menu_button" id="iig_prompt_instruction_delete"><i class="fa-solid fa-trash"></i> Удалить</button></div>
+                            <label class="checkbox_label" style="margin-top:6px;">
+                                <input type="checkbox" id="iig_dual_prompt_enabled" ${settings.dualPromptEnabled ? 'checked' : ''}>
+                                <span>Генерировать 2 промпта одновременно (второй слот)</span>
+                            </label>
+                            <div class="flex-row ${settings.dualPromptEnabled ? '' : 'hidden'}" id="iig_second_prompt_row"><label>Второй слот</label><select id="iig_second_prompt_instruction_select" class="flex1"></select></div>
                             <div class="iig-api-grid" style="margin-top:6px;">
                                 <div class="iig-api-field">
                                     <label for="iig_prompt_gen_max_tokens">Max tokens</label>
@@ -12999,6 +13217,21 @@ function bindSettingsEvents() {
         toastr.info(`Температура сброшена на авто-подбор (${resolved.temperature})`, 'Генератор промпта');
     });
     document.getElementById('iig_prompt_instruction_select')?.addEventListener('change', e => { settings.activePromptInstructionId = e.target.value; saveSettings(); renderPromptInstructionEditor(); });
+    document.getElementById('iig_prompt_instruction_ratio_mode')?.addEventListener('change', e => {
+        const id = document.getElementById('iig_prompt_instruction_select')?.value;
+        if (!id) return;
+        updatePromptInstruction(id, { aspectRatioMode: e.target.value });
+        renderPromptInstructionEditor();
+    });
+    document.getElementById('iig_dual_prompt_enabled')?.addEventListener('change', e => {
+        settings.dualPromptEnabled = Boolean(e.target.checked);
+        saveSettings();
+        document.getElementById('iig_second_prompt_row')?.classList.toggle('hidden', !settings.dualPromptEnabled);
+    });
+    document.getElementById('iig_second_prompt_instruction_select')?.addEventListener('change', e => {
+        settings.secondPromptInstructionId = e.target.value;
+        saveSettings();
+    });
     document.getElementById('iig_prompt_instruction_save')?.addEventListener('click', savePromptInstructionEditor);
     document.getElementById('iig_prompt_instruction_new')?.addEventListener('click', () => {
         const item = addPromptInstruction('Моя инструкция', 'Create an image-generation prompt from the scene. Return only the final prompt in English.', 'custom');
@@ -16184,8 +16417,8 @@ function initStudioController() {
 
     // Only freshly generated replies (not old messages rendered on chat load) get an automatic prompt.
     context.eventSource.on(context.event_types.MESSAGE_RECEIVED, (messageId, type) => {
-        const settings = getSettings();
-        if (settings.promptAutoGenerate && usesPromptPanel(settings) && isFreshBotReply(messageId, type)) pendingAutoPrompts.add(Number(messageId));
+        const s = getSettings(), id = Number(messageId);
+        if (s.promptAutoGenerate && usesPromptPanel(s) && isFreshBotReply(id, type)) { pendingAutoPrompts.add(id); setTimeout(() => { if (pendingAutoPrompts.delete(id)) maybeAutoGeneratePrompt(id); }, 0); }
     });
 
     context.eventSource.makeLast(context.event_types.CHARACTER_MESSAGE_RENDERED, async (messageId) => {

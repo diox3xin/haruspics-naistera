@@ -30,9 +30,22 @@ test('normalizeInstructionAspectRatioMode and pickInstructionAspectRatio handle 
     assert.equal(ctx.normalize('random'), 'random');
     assert.equal(ctx.normalize('2:3'), '2:3');
     assert.equal(ctx.normalize('16:9'), '16:9');
+    assert.equal(ctx.normalize('random_23_169'), 'random_23_169');
 
     assert.equal(ctx.pick({ aspectRatioMode: 'inherit' }, {}, '2:3'), '');
     assert.equal(ctx.pick({ aspectRatioMode: '3:2' }, {}, '2:3'), '3:2');
+
+    const pairSeen = new Set();
+    for (let i = 0; i < 40; i++) {
+        const picked = ctx.pick({ aspectRatioMode: 'random_23_169' }, {}, '');
+        assert.ok(['2:3', '16:9'].includes(picked), `Unexpected random_23_169 ratio ${picked}`);
+        pairSeen.add(picked);
+    }
+    assert.equal(pairSeen.size, 2, 'random_23_169 should produce both 2:3 and 16:9');
+    assert.match(source, /<option value="random_23_169">Случайный \(2:3 \/ 16:9\)<\/option>/);
+    assert.match(source, /Target canvas format: \$\{targetAspect\} \(horizontal widescreen/);
+    assert.match(source, /Target canvas format: \$\{targetAspect\} \(vertical portrait/);
+    assert.match(source, /getPromptGenerationContext\(message, instruction, settings, \{ slotIndex, aspectRatio \}\)/);
 
     let prev = '';
     const seen = new Set();

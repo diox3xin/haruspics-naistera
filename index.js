@@ -1666,6 +1666,14 @@ function getPromptGenerationContext(message, instruction, settings = getSettings
     const slotNote = options?.slotIndex === 2
         ? 'This is a second simultaneous visual slot for the same reply. Choose a distinct composition, framing, or narrative moment from the primary slot so both images complement each other without repeating the exact same shot.'
         : '';
+    const targetAspect = String(options?.aspectRatio || '').trim();
+    const formatHint = !targetAspect
+        ? ''
+        : ['16:9', '3:2', '4:3'].includes(targetAspect)
+            ? `Target canvas format: ${targetAspect} (horizontal widescreen — build layout/framing for wide horizontal canvas).`
+            : ['2:3', '9:16', '3:4'].includes(targetAspect)
+                ? `Target canvas format: ${targetAspect} (vertical portrait — build layout/framing for tall vertical canvas).`
+                : `Target canvas format: ${targetAspect} (square).`;
     return [
         `Character: ${character?.name || 'Unknown'}`,
         `User: ${getExtensionPersona(settings).name}`,
@@ -1675,6 +1683,7 @@ function getPromptGenerationContext(message, instruction, settings = getSettings
         fixedBlock,
         knownBlock,
         targetHint,
+        formatHint,
         slotNote,
         'Do not continue the roleplay. Write ONLY the image-generation prompt for <message_to_illustrate> now.',
     ].filter(Boolean).join('\n\n');
@@ -1898,9 +1907,11 @@ async function generateImagePromptForMessage(messageId, signal, onChunk = null, 
     const temperature = Math.max(0, Math.min(2, Number.isFinite(resolvedTemp.temperature) ? resolvedTemp.temperature : 0.7));
     const maxTokens = Math.max(64, Math.min(8192, Number(settings.promptGenMaxTokens) || 4000));
     const selectedModel = String(settings.promptGenModel || '').trim();
+    const prevRatio = getPreviousSlotAspectRatio(messageId, slotIndex);
+    const aspectRatio = pickInstructionAspectRatio(instruction, settings, prevRatio);
     const messages = [
         { role: 'system', content: PROMPT_GEN_SYSTEM },
-        { role: 'user', content: getPromptGenerationContext(message, instruction, settings, { slotIndex }) },
+        { role: 'user', content: getPromptGenerationContext(message, instruction, settings, { slotIndex, aspectRatio }) },
     ];
 
     let answer = '';
@@ -2006,8 +2017,6 @@ async function generateImagePromptForMessage(messageId, signal, onChunk = null, 
     if (cleaned.fromTag) iigLog('INFO', 'Prompt model answered with an image tag — took the prompt from it');
 
     if (!message.extra || typeof message.extra !== 'object') message.extra = {};
-    const prevRatio = getPreviousSlotAspectRatio(messageId, slotIndex);
-    const aspectRatio = pickInstructionAspectRatio(instruction, settings, prevRatio);
     message.extra[blockKey] = {
         ...(message.extra[blockKey] || {}),
         instructionId: instruction.id,
@@ -2380,7 +2389,7 @@ function getEffectiveNegativePrompt(tagNegativePrompt = '') {
     return String(tagNegativePrompt || '').trim() || getActiveNegativePrompt();
 }
 
-const INSTRUCTION_ASPECT_RATIO_MODES = Object.freeze(['inherit', 'random', '2:3', '3:2', '1:1', '9:16', '16:9']);
+const INSTRUCTION_ASPECT_RATIO_MODES = Object.freeze(['inherit', 'random', 'random_23_169', '2:3', '3:2', '1:1', '9:16', '16:9']);
 const RANDOM_INSTRUCTION_ASPECT_RATIOS = Object.freeze(['2:3', '3:2', '1:1', '9:16', '16:9']);
 
 function normalizeInstructionAspectRatioMode(mode) {
@@ -2391,6 +2400,10 @@ function normalizeInstructionAspectRatioMode(mode) {
 function pickInstructionAspectRatio(instruction, settings = null, previousRatio = '') {
     const mode = normalizeInstructionAspectRatioMode(instruction?.aspectRatioMode);
     if (mode === 'inherit') return '';
+    if (mode === 'random_23_169') {
+        const pair = ['2:3', '16:9'];
+        return pair[Math.floor(Math.random() * pair.length)];
+    }
     if (mode !== 'random') return mode;
     const pool = RANDOM_INSTRUCTION_ASPECT_RATIOS.filter(r => r !== previousRatio);
     const list = pool.length ? pool : RANDOM_INSTRUCTION_ASPECT_RATIOS;
@@ -9001,8 +9014,8 @@ function renderPromptPanel(panel, messageId) {
     const instruction2 = getPromptInstructionById(state2.instructionId || settings.secondPromptInstructionId || settings.activePromptInstructionId, settings);
     const safeImagePath2 = isSafeImageSrc(state2.imagePath) ? state2.imagePath : '';
     const image2 = safeImagePath2 ? escapeHtml(safeImagePath2) : '';
-    const ratioLabel1 = state.aspectRatio || (instruction.aspectRatioMode && instruction.aspectRatioMode !== 'inherit' ? (instruction.aspectRatioMode === 'random' ? 'rand' : instruction.aspectRatioMode) : '');
-    const ratioLabel2 = state2.aspectRatio || (instruction2.aspectRatioMode && instruction2.aspectRatioMode !== 'inherit' ? (instruction2.aspectRatioMode === 'random' ? 'rand' : instruction2.aspectRatioMode) : '');
+    const ratioLabel1 = state.aspectRatio || (instruction.aspectRatioMode && instruction.aspectRatioMode !== 'inherit' ? (instruction.aspectRatioMode === 'random' ? 'rand' : instruction.aspectRatioMode === 'random_23_169' ? '2:3/16:9' : instruction.aspectRatioMode) : '');
+    const ratioLabel2 = state2.aspectRatio || (instruction2.aspectRatioMode && instruction2.aspectRatioMode !== 'inherit' ? (instruction2.aspectRatioMode === 'random' ? 'rand' : instruction2.aspectRatioMode === 'random_23_169' ? '2:3/16:9' : instruction2.aspectRatioMode) : '');
     const slot2FigureHtml = showSlot2 && image2 ? `<figure class="iig-pp-figure iig-pp-figure-2">
         <button type="button" class="iig-pp-image-open-2" title="Открыть на весь экран"><img class="iig-prompt-result-image" src="${image2}" alt="${escapeHtml(state2.prompt || 'Картинка (слот 2)')}"></button>
         <span class="iig-pp-busy-badge iig-pp-busy-badge-2" aria-live="polite"></span>
@@ -12294,7 +12307,7 @@ function createSettingsUI(replaceTarget = null) {
                             </div>
                             <div class="flex-row"><label>Модель</label><select id="iig_prompt_gen_model" class="flex1"><option value="">-- Модель подключения SillyTavern --</option>${settings.promptGenModel ? `<option value="${escapeHtml(settings.promptGenModel)}" selected>${escapeHtml(settings.promptGenModel)}</option>` : ''}</select><button type="button" class="menu_button" id="iig_refresh_prompt_gen_models" title="Загрузить список моделей"><i class="fa-solid fa-arrows-rotate"></i></button></div>
                             <div class="flex-row"><label>Инструкция</label><select id="iig_prompt_instruction_select" class="flex1"></select></div>
-                            <div class="flex-row"><label>Формат (инструкция)</label><select id="iig_prompt_instruction_ratio_mode" class="flex1"><option value="inherit">По настройкам провайдера</option><option value="random">Случайный</option><option value="2:3">2:3 (вертикальный)</option><option value="3:2">3:2 (горизонтальный)</option><option value="1:1">1:1 (квадрат)</option><option value="9:16">9:16 (высокий)</option><option value="16:9">16:9 (широкий)</option></select></div>
+                            <div class="flex-row"><label>Формат (инструкция)</label><select id="iig_prompt_instruction_ratio_mode" class="flex1"><option value="inherit">По настройкам провайдера</option><option value="random">Случайный</option><option value="random_23_169">Случайный (2:3 / 16:9)</option><option value="2:3">2:3 (вертикальный)</option><option value="3:2">3:2 (горизонтальный)</option><option value="1:1">1:1 (квадрат)</option><option value="9:16">9:16 (высокий)</option><option value="16:9">16:9 (широкий)</option></select></div>
                             <div class="flex-row"><label>Название</label><input type="text" id="iig_prompt_instruction_name" class="text_pole flex1"></div>
                             <textarea id="iig_prompt_instruction_text" class="text_pole" rows="7" placeholder="Инструкция для текстовой модели..."></textarea>
                             <div class="iig-prompt-instruction-actions"><button type="button" class="menu_button" id="iig_prompt_instruction_save"><i class="fa-solid fa-floppy-disk"></i> Сохранить</button><button type="button" class="menu_button" id="iig_prompt_instruction_new"><i class="fa-solid fa-plus"></i> Создать свою</button><button type="button" class="menu_button" id="iig_prompt_instruction_restore"><i class="fa-solid fa-rotate-left"></i> Восстановить</button><button type="button" class="menu_button" id="iig_prompt_instruction_delete"><i class="fa-solid fa-trash"></i> Удалить</button></div>

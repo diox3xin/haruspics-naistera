@@ -82,6 +82,12 @@ test('dual-slot settings UI, parallel auto-generation, and instant MESSAGE_RECEI
     assert.match(source, /secondPromptInstructionId:\s*''/);
     assert.match(source, /Promise\.allSettled\(jobs\)/);
     assert.match(source, /iig-prompt-slot-2/);
+    assert.match(source, /iig-dual-actions-bar/);
+    assert.match(source, /iig-prompt-generate-both/);
+    assert.match(source, /iig-image-from-prompt-both/);
+    assert.match(source, /iig-slot-card-1/);
+    assert.match(source, /iig-slot-card-2/);
+    assert.match(source, /iig-dual-figure-sep/);
     assert.match(source, /setTimeout\(\(\) => \{\s*if \(pendingAutoPrompts\.delete\(id\)\) maybeAutoGeneratePrompt\(id\);\s*\}, 0\);/);
 });
 
